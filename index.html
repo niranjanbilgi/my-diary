@@ -1339,8 +1339,8 @@
     }).catch(function () { cb(null); });
   }
 
-  function runDriveBackup() {
-    if (!driveConnected) return;
+  function runDriveBackup(forceReconnect) {
+    if (!driveConnected && !forceReconnect) return;
     ensureDriveToken(function (ok) {
       if (!ok) { renderDrivePanel('Tap Connect to resume backup.'); return; }
       findOrCreateDriveFile(function (fileId) {
@@ -1448,7 +1448,7 @@
     var cBtn = document.getElementById('connectDriveBtn');
     if (cBtn) cBtn.addEventListener('click', function () { connectDrive(true); });
     var bBtn = document.getElementById('backupNowBtn');
-    if (bBtn) bBtn.addEventListener('click', function () { flashStatus('Backing up…'); runDriveBackup(); });
+    if (bBtn) bBtn.addEventListener('click', function () { flashStatus('Backing up…'); runDriveBackup(true); });
     var rBtn = document.getElementById('restoreDriveBtn');
     if (rBtn) rBtn.addEventListener('click', function () { restoreFromDrive(); });
     var sBtn = document.getElementById('switchDriveAccount');
