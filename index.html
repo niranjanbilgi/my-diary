@@ -545,7 +545,8 @@
     var d = describeDate(currentDate);
     var text = entryBox.value.trim();
     var dayExpenses = (typeof entries !== 'undefined') ? entries.filter(function (e) { return e.date === currentDate; }) : [];
-    if (!text && !dayExpenses.length) { flashStatus('Nothing written for this day yet'); return; }
+    var dayPhotos = (typeof photoStore !== 'undefined') ? (photoStore[currentDate] || []) : [];
+    var dayVoices = (typeof voiceStore !== 'undefined') ? (voiceStore[currentDate] || []) : [];
     var body = d.full;
     if (text) body += '\n\n' + text;
     if (dayExpenses.length) {
@@ -557,15 +558,46 @@
         body += '\n' + sign + sym + e.amount.toFixed(0) + ' — ' + (e.item || 'Expense') + who;
       });
     }
-    if (navigator.share) {
-      navigator.share({ title: "Vishu's Diary — " + d.full, text: body }).catch(function () {});
-    } else if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(body).then(function () {
-        flashStatus('Copied — paste it into WhatsApp or Messages');
-      }).catch(function () { flashStatus('Could not share on this device'); });
-    } else {
-      flashStatus('Could not share on this device');
+
+    function doShare(files) {
+      if (!text && !dayExpenses.length && !(files && files.length)) { flashStatus('Nothing to share for this day yet'); return; }
+      var shareData = { title: "Vishu's Diary — " + d.full, text: body };
+      if (files && files.length) shareData.files = files;
+      if (navigator.share) {
+        navigator.share(shareData).catch(function () {});
+      } else if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(body).then(function () {
+          flashStatus('Copied — paste it into WhatsApp or Messages');
+        }).catch(function () { flashStatus('Could not share on this device'); });
+      } else {
+        flashStatus('Could not share on this device');
+      }
     }
+
+    // gather any photos, voice notes and videos for this day as real files, so the share
+    // sheet can send them along with the writing (nothing passes through any server)
+    getVideosForDate(currentDate, function (dayVideos) {
+      if (!navigator.canShare || (!dayPhotos.length && !dayVoices.length && !dayVideos.length)) { doShare(); return; }
+      var jobs = [];
+      dayPhotos.forEach(function (p, i) {
+        jobs.push(fetch(p.dataUrl).then(function (r) { return r.blob(); }).then(function (blob) {
+          return new File([blob], 'photo-' + (i + 1) + '.jpg', { type: blob.type || 'image/jpeg' });
+        }));
+      });
+      dayVoices.forEach(function (v, i) {
+        jobs.push(fetch(v.dataUrl).then(function (r) { return r.blob(); }).then(function (blob) {
+          return new File([blob], 'voice-note-' + (i + 1) + '.webm', { type: blob.type || 'audio/webm' });
+        }));
+      });
+      dayVideos.forEach(function (v, i) {
+        var ext = (v.mime || 'video/mp4').split('/')[1] || 'mp4';
+        jobs.push(Promise.resolve(new File([v.blob], 'video-' + (i + 1) + '.' + ext, { type: v.mime || 'video/mp4' })));
+      });
+      Promise.all(jobs).then(function (files) {
+        if (navigator.canShare({ files: files })) doShare(files);
+        else doShare();
+      }).catch(function () { doShare(); });
+    });
   });
 
   // ---- calendar (month view, like a simple Google-Calendar-style grid) ----
