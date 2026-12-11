@@ -96,7 +96,8 @@
 
   .photo-gallery { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
   .photo-thumb { position: relative; width: 78px; height: 78px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); cursor: pointer; }
-  .photo-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .photo-thumb img, .photo-thumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .play-badge { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 20px; text-shadow: 0 1px 3px rgba(0,0,0,0.6); pointer-events: none; }
   .photo-x {
     position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border-radius: 50%;
     background: rgba(58,51,44,0.65); color: #fff; font-size: 13px; line-height: 20px; text-align: center; cursor: pointer;
@@ -105,12 +106,12 @@
     display: none; position: fixed; inset: 0; background: rgba(20,16,10,0.88); z-index: 999;
     align-items: center; justify-content: center; padding: 20px;
   }
-  .photo-overlay img { max-width: 100%; max-height: 100%; border-radius: 10px; }
+  .photo-overlay img, .photo-overlay video { max-width: 100%; max-height: 100%; border-radius: 10px; }
 
-  .video-gallery, .voice-gallery { margin-top: 10px; }
+  .video-gallery { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+  .voice-gallery { margin-top: 10px; }
   .media-row { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
   .media-row audio { width: 100%; display: block; border-radius: 8px; }
-  .media-row video { width: 100%; max-height: 320px; display: block; border-radius: 8px; background: #000; object-fit: contain; }
   .media-remove { text-align: right; font-size: 13px; color: var(--bad); margin-top: 6px; cursor: pointer; }
   .big-btn.recording { background: var(--bad); color: #fff; border-color: var(--bad); }
 
@@ -282,7 +283,7 @@
 
   <div class="note">Writing, autosave, the expense detection, search, back-dating, photos, videos, voice notes and the PIN lock all work here. Photos and voice notes are backed up to Google Drive; videos stay only on this phone, since video files are large. Switch currency above any time; past entries always keep the currency they were logged in.</div>
 </div>
-<div class="photo-overlay" id="photoOverlay"><img id="photoOverlayImg" src=""></div>
+<div class="photo-overlay" id="photoOverlay"><img id="photoOverlayImg" src="" style="display:none;"><video id="photoOverlayVideo" controls playsinline style="display:none;"></video></div>
 
 <script>
   var days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
@@ -557,7 +558,7 @@
     getVideosForDate(currentDate, function (list) {
       gallery.innerHTML = list.map(function (v) {
         var url = URL.createObjectURL(v.blob);
-        return '<div class="media-row" data-id="' + v.id + '"><video controls preload="metadata" src="' + url + '"></video><div class="media-remove" data-id="' + v.id + '">Remove this video</div></div>';
+        return '<div class="photo-thumb" data-id="' + v.id + '" data-url="' + url + '"><video src="' + url + '" preload="metadata" muted playsinline></video><div class="play-badge">▶</div><div class="photo-x" data-id="' + v.id + '">×</div></div>';
       }).join('');
     });
   }
@@ -575,10 +576,21 @@
     });
   });
   document.getElementById('videoGallery').addEventListener('click', function (ev) {
-    var rm = ev.target.closest('.media-remove');
-    if (!rm) return;
-    var id = rm.getAttribute('data-id');
-    deleteVideo(id, function () { renderVideos(); });
+    var xBtn = ev.target.closest('.photo-x');
+    if (xBtn) {
+      var id = xBtn.getAttribute('data-id');
+      deleteVideo(id, function () { renderVideos(); });
+      return;
+    }
+    var thumb = ev.target.closest('.photo-thumb');
+    if (thumb) {
+      document.getElementById('photoOverlayImg').style.display = 'none';
+      var vid = document.getElementById('photoOverlayVideo');
+      vid.src = thumb.getAttribute('data-url');
+      vid.style.display = 'block';
+      document.getElementById('photoOverlay').style.display = 'flex';
+      vid.play().catch(function () {});
+    }
   });
   renderVideos();
 
@@ -719,12 +731,19 @@
     }
     var thumb = ev.target.closest('.photo-thumb');
     if (thumb) {
-      document.getElementById('photoOverlayImg').src = thumb.querySelector('img').src;
+      var vid0 = document.getElementById('photoOverlayVideo');
+      vid0.pause(); vid0.style.display = 'none';
+      var img0 = document.getElementById('photoOverlayImg');
+      img0.src = thumb.querySelector('img').src;
+      img0.style.display = 'block';
       document.getElementById('photoOverlay').style.display = 'flex';
     }
   });
-  document.getElementById('photoOverlay').addEventListener('click', function () {
+  document.getElementById('photoOverlay').addEventListener('click', function (ev) {
+    if (ev.target !== this) return;
     this.style.display = 'none';
+    var vid1 = document.getElementById('photoOverlayVideo');
+    vid1.pause(); vid1.style.display = 'none';
   });
   renderPhotos();
 
