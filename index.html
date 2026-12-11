@@ -603,7 +603,7 @@
     diaryDates.forEach(function (iso) {
       var text = diaryStore[iso];
       if (text && text.toLowerCase().indexOf(lower) !== -1) {
-        html += '<div class="entry-row" style="display:block;"><div class="meta" style="margin-bottom:4px;">' + dateLabel(iso) + '</div><div>' + highlight(text, q) + '</div></div>';
+        html += '<div class="entry-row" data-iso="' + iso + '" style="display:block; cursor:pointer;"><div class="meta" style="margin-bottom:4px;">' + dateLabel(iso) + '</div><div>' + highlight(text, q) + '</div></div>';
       }
     });
     var expenseMatches = entries.filter(function (e) {
@@ -611,9 +611,24 @@
         (e.forPerson && e.forPerson.toLowerCase().indexOf(lower) !== -1) ||
         (e.category && e.category.toLowerCase().indexOf(lower) !== -1);
     });
-    if (expenseMatches.length) { html += expenseMatches.map(entryRowHtml).join(''); }
+    if (expenseMatches.length) {
+      html += expenseMatches.map(function (e) {
+        return '<div data-iso="' + e.date + '" style="cursor:pointer;">' + entryRowHtml(e) + '</div>';
+      }).join('');
+    }
     results.innerHTML = html || '<div class="note" style="margin-top:0">No matches yet.</div>';
   }
+  document.getElementById('searchResults').addEventListener('click', function (ev) {
+    var row = ev.target.closest('[data-iso]');
+    if (!row) return;
+    var iso = row.getAttribute('data-iso');
+    switchToDate(iso);
+    document.getElementById('searchPanel').classList.remove('show');
+    document.getElementById('searchInput').value = '';
+    document.getElementById('searchResults').innerHTML = '';
+    flashStatus('Showing ' + describeDate(iso).full);
+    entryBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
 
   // ---- today's tally (grouped by currency) ----
   function todayEntries() { return entries.filter(function (e) { return e.date === todayISO; }); }
