@@ -94,6 +94,19 @@
   .big-btn:active { background: var(--accent-soft); }
   .big-btn .icon { font-size: 28px; }
 
+  .photo-gallery { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+  .photo-thumb { position: relative; width: 78px; height: 78px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); cursor: pointer; }
+  .photo-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .photo-x {
+    position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border-radius: 50%;
+    background: rgba(58,51,44,0.65); color: #fff; font-size: 13px; line-height: 20px; text-align: center; cursor: pointer;
+  }
+  .photo-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(20,16,10,0.88); z-index: 999;
+    align-items: center; justify-content: center; padding: 20px;
+  }
+  .photo-overlay img { max-width: 100%; max-height: 100%; border-radius: 10px; }
+
   .quiet-link { text-align: center; font-size: 15px; color: var(--accent); margin-top: 18px; cursor: pointer; text-decoration: underline; }
 
   .panel {
@@ -227,6 +240,8 @@
     <div class="big-btn" id="videoBtn"><span class="icon">🎥</span><span>Video</span></div>
     <div class="big-btn" id="voiceBtn"><span class="icon">🎙️</span><span>Voice Note</span></div>
   </div>
+  <input type="file" id="photoInput" accept="image/*" capture="environment" style="display:none;">
+  <div class="photo-gallery" id="photoGallery"></div>
 
   <div class="tally-line" id="tallyLine">Today's spends: <b>—</b></div>
 
@@ -255,8 +270,9 @@
   <div class="quiet-link" id="toggleDrive">Google Drive backup</div>
   <div class="panel" id="drivePanel"></div>
 
-  <div class="note">Writing, autosave, the expense detection, search, back-dating and the PIN lock all work here. Camera, video and voice are placeholders for now. Switch currency above any time; past entries always keep the currency they were logged in.</div>
+  <div class="note">Writing, autosave, the expense detection, search, back-dating, photos and the PIN lock all work here. Video and voice are placeholders for now. Switch currency above any time; past entries always keep the currency they were logged in.</div>
 </div>
+<div class="photo-overlay" id="photoOverlay"><img id="photoOverlayImg" src=""></div>
 
 <script>
   var days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
@@ -464,6 +480,7 @@
     document.getElementById('fullDate').textContent = d.full;
     document.getElementById('backToToday').style.display = (currentDate === todayISO) ? 'none' : 'block';
     document.getElementById('backdateLink').style.display = (currentDate === todayISO) ? 'block' : 'none';
+    if (typeof renderPhotos === 'function') renderPhotos();
   }
   document.getElementById('backdateLink').addEventListener('click', function () {
     document.getElementById('backdateInput').style.display = 'block';
@@ -478,9 +495,75 @@
     switchToDate(todayISO);
   });
 
-  ['photoBtn', 'videoBtn', 'voiceBtn'].forEach(function (id) {
+  ['videoBtn', 'voiceBtn'].forEach(function (id) {
     document.getElementById(id).addEventListener('click', function () { flashStatus('This button will work in the next version'); });
   });
+
+  // ---- photos (kept per day, shrunk down so they don't fill up her phone) ----
+  var photoKey = 'my-diary-tryout-photos-v1';
+  var photoStore = {};
+  try { photoStore = JSON.parse(localStorage.getItem(photoKey) || '{}'); } catch (e) { photoStore = {}; }
+  function savePhotos() {
+    try { localStorage.setItem(photoKey, JSON.stringify(photoStore)); }
+    catch (e) { flashStatus('Could not save that photo, phone storage may be full'); }
+  }
+  function renderPhotos() {
+    var gallery = document.getElementById('photoGallery');
+    var list = photoStore[currentDate] || [];
+    gallery.innerHTML = list.map(function (p) {
+      return '<div class="photo-thumb" data-id="' + p.id + '"><img src="' + p.dataUrl + '"><div class="photo-x" data-id="' + p.id + '">×</div></div>';
+    }).join('');
+  }
+  document.getElementById('photoBtn').addEventListener('click', function () {
+    document.getElementById('photoInput').click();
+  });
+  document.getElementById('photoInput').addEventListener('change', function (ev) {
+    var file = ev.target.files && ev.target.files[0];
+    ev.target.value = '';
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function (e) {
+      var img = new Image();
+      img.onload = function () {
+        var maxW = 1000;
+        var scale = Math.min(1, maxW / img.width);
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        var dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+        var list = photoStore[currentDate] || [];
+        list.push({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), dataUrl: dataUrl });
+        photoStore[currentDate] = list;
+        savePhotos();
+        renderPhotos();
+        flashStatus('Photo added');
+        scheduleDriveBackup();
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+  document.getElementById('photoGallery').addEventListener('click', function (ev) {
+    var xBtn = ev.target.closest('.photo-x');
+    if (xBtn) {
+      var id = xBtn.getAttribute('data-id');
+      photoStore[currentDate] = (photoStore[currentDate] || []).filter(function (p) { return p.id !== id; });
+      savePhotos();
+      renderPhotos();
+      scheduleDriveBackup();
+      return;
+    }
+    var thumb = ev.target.closest('.photo-thumb');
+    if (thumb) {
+      document.getElementById('photoOverlayImg').src = thumb.querySelector('img').src;
+      document.getElementById('photoOverlay').style.display = 'flex';
+    }
+  });
+  document.getElementById('photoOverlay').addEventListener('click', function () {
+    this.style.display = 'none';
+  });
+  renderPhotos();
 
   // ---- expense data ----
   var expenseKey = 'my-diary-tryout-expenses-v3';
@@ -849,7 +932,7 @@
       if (!ok) { renderDrivePanel('Tap Connect to resume backup.'); return; }
       findOrCreateDriveFile(function (fileId) {
         if (!fileId) { renderDrivePanel('Backup did not go through, will try again soon.'); return; }
-        var payload = JSON.stringify({ diary: diaryStore, expenses: entries, currency: currentCurrency, savedAt: new Date().toISOString() });
+        var payload = JSON.stringify({ diary: diaryStore, expenses: entries, currency: currentCurrency, photos: photoStore, savedAt: new Date().toISOString() });
         fetch('https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=media', {
           method: 'PATCH',
           headers: { Authorization: 'Bearer ' + driveAccessToken, 'Content-Type': 'application/json' },
@@ -882,9 +965,11 @@
           if (data && data.diary) {
             diaryStore = data.diary || {};
             entries = data.expenses || [];
+            photoStore = data.photos || {};
             if (data.currency) setCurrency(data.currency);
             try { localStorage.setItem(diaryKey, JSON.stringify(diaryStore)); } catch (e) {}
             saveEntries();
+            savePhotos();
             switchToDate(currentDate);
             renderTally(); refreshNameList();
             flashStatus('Restored from Google Drive');
