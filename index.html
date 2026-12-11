@@ -123,6 +123,26 @@
   }
   .panel.show { display: block; }
 
+  .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .cal-nav { font-size: 20px; color: var(--accent); padding: 4px 12px; cursor: pointer; border-radius: 8px; }
+  .cal-nav:active { background: var(--accent-soft); }
+  .cal-title { font-size: 17px; font-weight: 600; }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+  .cal-wd { font-size: 12px; color: var(--ink-soft); padding: 4px 0 8px; }
+  .cal-cell {
+    position: relative; aspect-ratio: 1 / 1; display: flex; align-items: center; justify-content: center;
+    border-radius: 10px; font-size: 15px; cursor: pointer; color: var(--ink);
+  }
+  .cal-cell:active { background: var(--accent-soft); }
+  .cal-cell.blank { cursor: default; }
+  .cal-cell.future { color: #C9C0B0; cursor: default; }
+  .cal-cell.today { border: 1.5px solid var(--accent); font-weight: 600; }
+  .cal-cell.selected { background: var(--accent); color: #fff; font-weight: 600; }
+  .cal-dot {
+    position: absolute; bottom: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent);
+  }
+  .cal-cell.selected .cal-dot { background: #fff; }
+
   .tally-line { text-align: center; font-size: 15px; color: var(--ink-soft); margin-top: 16px; }
   .tally-line b { color: var(--ink); }
 
@@ -205,6 +225,16 @@
     <div class="currency-chip" data-cur="GBP">£ GBP</div>
   </div>
 
+  <div class="quiet-link" id="toggleCalendar" style="margin-top:14px;">📅 View calendar</div>
+  <div class="panel" id="calendarPanel">
+    <div class="cal-head">
+      <div class="cal-nav" id="calPrev">‹</div>
+      <div class="cal-title" id="calTitle"></div>
+      <div class="cal-nav" id="calNext">›</div>
+    </div>
+    <div class="cal-grid" id="calGrid"></div>
+  </div>
+
   <div class="floral-divider"></div>
 
   <textarea class="entry-box" id="entryBox" placeholder="Write about your day here… or tap the microphone on your keyboard to speak it. If you mention an amount, like ₹80 or £12, I'll quietly offer to log it."></textarea>
@@ -281,7 +311,7 @@
   <div class="quiet-link" id="toggleDrive">Google Drive backup</div>
   <div class="panel" id="drivePanel"></div>
 
-  <div class="note">Writing, autosave, the expense detection, search, back-dating, photos, videos, voice notes and the PIN lock all work here. Photos and voice notes are backed up to Google Drive; videos stay only on this phone, since video files are large. Switch currency above any time; past entries always keep the currency they were logged in.</div>
+  <div class="note">Writing, autosave, the expense detection, search, a calendar view, back-dating, photos, videos, voice notes and the PIN lock all work here. Photos and voice notes are backed up to Google Drive; videos stay only on this phone, since video files are large. Switch currency above any time; past entries always keep the currency they were logged in.</div>
 </div>
 <div class="photo-overlay" id="photoOverlay"><img id="photoOverlayImg" src="" style="display:none;"><video id="photoOverlayVideo" controls playsinline style="display:none;"></video></div>
 
@@ -494,6 +524,7 @@
     if (typeof renderPhotos === 'function') renderPhotos();
     if (typeof renderVideos === 'function') renderVideos();
     if (typeof renderVoices === 'function') renderVoices();
+    if (typeof renderCalendar === 'function' && document.getElementById('calendarPanel').classList.contains('show')) renderCalendar();
   }
   document.getElementById('backdateLink').addEventListener('click', function () {
     document.getElementById('backdateInput').style.display = 'block';
@@ -506,6 +537,70 @@
   document.getElementById('backToToday').addEventListener('click', function () {
     document.getElementById('backdateInput').style.display = 'none';
     switchToDate(todayISO);
+  });
+
+  // ---- calendar (month view, like a simple Google-Calendar-style grid) ----
+  var calViewYear = now.getFullYear();
+  var calViewMonth = now.getMonth();
+  function dayHasContent(iso) {
+    if ((diaryStore[iso] || '').trim()) return true;
+    if (typeof entries !== 'undefined' && entries.some(function (e) { return e.date === iso; })) return true;
+    if (typeof photoStore !== 'undefined' && (photoStore[iso] || []).length) return true;
+    if (typeof voiceStore !== 'undefined' && (voiceStore[iso] || []).length) return true;
+    return false;
+  }
+  function isoFor(y, m, d) {
+    var mm = String(m + 1).padStart(2, '0');
+    var dd = String(d).padStart(2, '0');
+    return y + '-' + mm + '-' + dd;
+  }
+  function renderCalendar() {
+    document.getElementById('calTitle').textContent = months[calViewMonth] + ' ' + calViewYear;
+    var grid = document.getElementById('calGrid');
+    var html = '';
+    ['S','M','T','W','T','F','S'].forEach(function (wd) { html += '<div class="cal-wd">' + wd + '</div>'; });
+    var firstDow = new Date(calViewYear, calViewMonth, 1).getDay();
+    var daysInMonth = new Date(calViewYear, calViewMonth + 1, 0).getDate();
+    for (var i = 0; i < firstDow; i++) html += '<div class="cal-cell blank"></div>';
+    for (var day = 1; day <= daysInMonth; day++) {
+      var iso = isoFor(calViewYear, calViewMonth, day);
+      var cls = 'cal-cell';
+      if (iso > todayISO) cls += ' future';
+      if (iso === todayISO) cls += ' today';
+      if (iso === currentDate) cls += ' selected';
+      html += '<div class="' + cls + '" data-iso="' + iso + '">' + day + (dayHasContent(iso) ? '<div class="cal-dot"></div>' : '') + '</div>';
+    }
+    grid.innerHTML = html;
+  }
+  document.getElementById('toggleCalendar').addEventListener('click', function () {
+    var panel = document.getElementById('calendarPanel');
+    panel.classList.toggle('show');
+    if (panel.classList.contains('show')) {
+      var cur = new Date(currentDate + 'T00:00:00');
+      calViewYear = cur.getFullYear();
+      calViewMonth = cur.getMonth();
+      renderCalendar();
+    }
+  });
+  document.getElementById('calPrev').addEventListener('click', function () {
+    calViewMonth--;
+    if (calViewMonth < 0) { calViewMonth = 11; calViewYear--; }
+    renderCalendar();
+  });
+  document.getElementById('calNext').addEventListener('click', function () {
+    calViewMonth++;
+    if (calViewMonth > 11) { calViewMonth = 0; calViewYear++; }
+    renderCalendar();
+  });
+  document.getElementById('calGrid').addEventListener('click', function (ev) {
+    var cell = ev.target.closest('.cal-cell');
+    if (!cell || cell.classList.contains('blank') || cell.classList.contains('future')) return;
+    var iso = cell.getAttribute('data-iso');
+    document.getElementById('backdateInput').style.display = 'none';
+    switchToDate(iso);
+    document.getElementById('calendarPanel').classList.remove('show');
+    flashStatus('Showing ' + describeDate(iso).full);
+    entryBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
 
   // ---- videos (kept per day, stored only on this phone because video files are large) ----
