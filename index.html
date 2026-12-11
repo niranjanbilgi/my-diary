@@ -107,6 +107,12 @@
   }
   .photo-overlay img { max-width: 100%; max-height: 100%; border-radius: 10px; }
 
+  .video-gallery, .voice-gallery { margin-top: 10px; }
+  .media-row { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+  .media-row audio, .media-row video { width: 100%; display: block; border-radius: 8px; }
+  .media-remove { text-align: right; font-size: 13px; color: var(--bad); margin-top: 6px; cursor: pointer; }
+  .big-btn.recording { background: var(--bad); color: #fff; border-color: var(--bad); }
+
   .quiet-link { text-align: center; font-size: 15px; color: var(--accent); margin-top: 18px; cursor: pointer; text-decoration: underline; }
 
   .panel {
@@ -241,7 +247,10 @@
     <div class="big-btn" id="voiceBtn"><span class="icon">🎙️</span><span>Voice Note</span></div>
   </div>
   <input type="file" id="photoInput" accept="image/*" capture="environment" style="display:none;">
+  <input type="file" id="videoInput" accept="video/*" capture="environment" style="display:none;">
   <div class="photo-gallery" id="photoGallery"></div>
+  <div class="video-gallery" id="videoGallery"></div>
+  <div class="voice-gallery" id="voiceGallery"></div>
 
   <div class="tally-line" id="tallyLine">Today's spends: <b>—</b></div>
 
@@ -270,7 +279,7 @@
   <div class="quiet-link" id="toggleDrive">Google Drive backup</div>
   <div class="panel" id="drivePanel"></div>
 
-  <div class="note">Writing, autosave, the expense detection, search, back-dating, photos and the PIN lock all work here. Video and voice are placeholders for now. Switch currency above any time; past entries always keep the currency they were logged in.</div>
+  <div class="note">Writing, autosave, the expense detection, search, back-dating, photos, videos, voice notes and the PIN lock all work here. Photos and voice notes are backed up to Google Drive; videos stay only on this phone, since video files are large. Switch currency above any time; past entries always keep the currency they were logged in.</div>
 </div>
 <div class="photo-overlay" id="photoOverlay"><img id="photoOverlayImg" src=""></div>
 
@@ -481,6 +490,8 @@
     document.getElementById('backToToday').style.display = (currentDate === todayISO) ? 'none' : 'block';
     document.getElementById('backdateLink').style.display = (currentDate === todayISO) ? 'block' : 'none';
     if (typeof renderPhotos === 'function') renderPhotos();
+    if (typeof renderVideos === 'function') renderVideos();
+    if (typeof renderVoices === 'function') renderVoices();
   }
   document.getElementById('backdateLink').addEventListener('click', function () {
     document.getElementById('backdateInput').style.display = 'block';
@@ -495,9 +506,160 @@
     switchToDate(todayISO);
   });
 
-  ['videoBtn', 'voiceBtn'].forEach(function (id) {
-    document.getElementById(id).addEventListener('click', function () { flashStatus('This button will work in the next version'); });
+  // ---- videos (kept per day, stored only on this phone because video files are large) ----
+  var videoDB = null;
+  function openVideoDB(cb) {
+    if (videoDB) { cb(videoDB); return; }
+    if (!window.indexedDB) { cb(null); return; }
+    var req = indexedDB.open('vishus-diary-videos', 1);
+    req.onupgradeneeded = function (e) {
+      var db = e.target.result;
+      if (!db.objectStoreNames.contains('videos')) {
+        var store = db.createObjectStore('videos', { keyPath: 'id' });
+        store.createIndex('date', 'date', { unique: false });
+      }
+    };
+    req.onsuccess = function (e) { videoDB = e.target.result; cb(videoDB); };
+    req.onerror = function () { cb(null); };
+  }
+  function addVideo(file, date, cb) {
+    openVideoDB(function (db) {
+      if (!db) { cb(false); return; }
+      var id = Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+      var tx = db.transaction('videos', 'readwrite');
+      tx.objectStore('videos').put({ id: id, date: date, blob: file, mime: file.type, createdAt: new Date().toISOString() });
+      tx.oncomplete = function () { cb(true); };
+      tx.onerror = function () { cb(false); };
+    });
+  }
+  function getVideosForDate(date, cb) {
+    openVideoDB(function (db) {
+      if (!db) { cb([]); return; }
+      var tx = db.transaction('videos', 'readonly');
+      var idx = tx.objectStore('videos').index('date');
+      var req = idx.getAll(IDBKeyRange.only(date));
+      req.onsuccess = function () { cb(req.result || []); };
+      req.onerror = function () { cb([]); };
+    });
+  }
+  function deleteVideo(id, cb) {
+    openVideoDB(function (db) {
+      if (!db) { cb(false); return; }
+      var tx = db.transaction('videos', 'readwrite');
+      tx.objectStore('videos')['delete'](id);
+      tx.oncomplete = function () { cb(true); };
+      tx.onerror = function () { cb(false); };
+    });
+  }
+  function renderVideos() {
+    var gallery = document.getElementById('videoGallery');
+    getVideosForDate(currentDate, function (list) {
+      gallery.innerHTML = list.map(function (v) {
+        var url = URL.createObjectURL(v.blob);
+        return '<div class="media-row" data-id="' + v.id + '"><video controls preload="metadata" src="' + url + '"></video><div class="media-remove" data-id="' + v.id + '">Remove this video</div></div>';
+      }).join('');
+    });
+  }
+  document.getElementById('videoBtn').addEventListener('click', function () {
+    document.getElementById('videoInput').click();
   });
+  document.getElementById('videoInput').addEventListener('change', function (ev) {
+    var file = ev.target.files && ev.target.files[0];
+    ev.target.value = '';
+    if (!file) return;
+    flashStatus('Saving video…');
+    addVideo(file, currentDate, function (ok) {
+      if (ok) { flashStatus('Video added'); renderVideos(); }
+      else { flashStatus('Could not save that video'); }
+    });
+  });
+  document.getElementById('videoGallery').addEventListener('click', function (ev) {
+    var rm = ev.target.closest('.media-remove');
+    if (!rm) return;
+    var id = rm.getAttribute('data-id');
+    deleteVideo(id, function () { renderVideos(); });
+  });
+  renderVideos();
+
+  // ---- voice notes (kept per day, backed up to Drive like photos) ----
+  var voiceKey = 'my-diary-tryout-voices-v1';
+  var voiceStore = {};
+  try { voiceStore = JSON.parse(localStorage.getItem(voiceKey) || '{}'); } catch (e) { voiceStore = {}; }
+  function saveVoices() {
+    try { localStorage.setItem(voiceKey, JSON.stringify(voiceStore)); }
+    catch (e) { flashStatus('Could not save that voice note, phone storage may be full'); }
+  }
+  function renderVoices() {
+    var gallery = document.getElementById('voiceGallery');
+    var list = voiceStore[currentDate] || [];
+    gallery.innerHTML = list.map(function (v) {
+      return '<div class="media-row" data-id="' + v.id + '"><audio controls src="' + v.dataUrl + '"></audio><div class="media-remove" data-id="' + v.id + '">Remove this voice note</div></div>';
+    }).join('');
+  }
+  document.getElementById('voiceGallery').addEventListener('click', function (ev) {
+    var rm = ev.target.closest('.media-remove');
+    if (!rm) return;
+    var id = rm.getAttribute('data-id');
+    voiceStore[currentDate] = (voiceStore[currentDate] || []).filter(function (v) { return v.id !== id; });
+    saveVoices();
+    renderVoices();
+    scheduleDriveBackup();
+  });
+
+  var mediaRecorder = null;
+  var recordedChunks = [];
+  var isRecording = false;
+  var voiceBtnEl = document.getElementById('voiceBtn');
+  var voiceBtnLabel = voiceBtnEl.querySelector('span:last-child');
+  var voiceBtnIcon = voiceBtnEl.querySelector('.icon');
+
+  voiceBtnEl.addEventListener('click', function () {
+    if (isRecording) { stopRecording(); return; }
+    startRecording();
+  });
+
+  function startRecording() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      flashStatus('Voice recording is not supported on this browser');
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      recordedChunks = [];
+      try { mediaRecorder = new MediaRecorder(stream); }
+      catch (e) { flashStatus('Could not start recording'); return; }
+      mediaRecorder.ondataavailable = function (e) { if (e.data && e.data.size) recordedChunks.push(e.data); };
+      mediaRecorder.onstop = function () {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        var blob = new Blob(recordedChunks, { type: 'audio/webm' });
+        var reader = new FileReader();
+        reader.onload = function (e) {
+          var list = voiceStore[currentDate] || [];
+          list.push({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), dataUrl: e.target.result });
+          voiceStore[currentDate] = list;
+          saveVoices();
+          renderVoices();
+          flashStatus('Voice note saved');
+          scheduleDriveBackup();
+        };
+        reader.readAsDataURL(blob);
+      };
+      mediaRecorder.start();
+      isRecording = true;
+      voiceBtnIcon.textContent = '⏹️';
+      voiceBtnLabel.textContent = 'Stop Recording';
+      voiceBtnEl.classList.add('recording');
+    }).catch(function () {
+      flashStatus('Could not use the microphone, check phone settings');
+    });
+  }
+  function stopRecording() {
+    if (mediaRecorder && isRecording) { mediaRecorder.stop(); }
+    isRecording = false;
+    voiceBtnIcon.textContent = '🎙️';
+    voiceBtnLabel.textContent = 'Voice Note';
+    voiceBtnEl.classList.remove('recording');
+  }
+  renderVoices();
 
   // ---- photos (kept per day, shrunk down so they don't fill up her phone) ----
   var photoKey = 'my-diary-tryout-photos-v1';
@@ -932,7 +1094,7 @@
       if (!ok) { renderDrivePanel('Tap Connect to resume backup.'); return; }
       findOrCreateDriveFile(function (fileId) {
         if (!fileId) { renderDrivePanel('Backup did not go through, will try again soon.'); return; }
-        var payload = JSON.stringify({ diary: diaryStore, expenses: entries, currency: currentCurrency, photos: photoStore, savedAt: new Date().toISOString() });
+        var payload = JSON.stringify({ diary: diaryStore, expenses: entries, currency: currentCurrency, photos: photoStore, voices: voiceStore, savedAt: new Date().toISOString() });
         fetch('https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=media', {
           method: 'PATCH',
           headers: { Authorization: 'Bearer ' + driveAccessToken, 'Content-Type': 'application/json' },
@@ -966,10 +1128,12 @@
             diaryStore = data.diary || {};
             entries = data.expenses || [];
             photoStore = data.photos || {};
+            voiceStore = data.voices || {};
             if (data.currency) setCurrency(data.currency);
             try { localStorage.setItem(diaryKey, JSON.stringify(diaryStore)); } catch (e) {}
             saveEntries();
             savePhotos();
+            saveVoices();
             switchToDate(currentDate);
             renderTally(); refreshNameList();
             flashStatus('Restored from Google Drive');
