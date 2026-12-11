@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Vishu's Diary</title>
+<meta name="theme-color" content="#B8763F">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Vishu's Diary">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+  :root {
+    --paper: #F5F0E4;
+    --card: #FFFDF8;
+    --ink: #3A332C;
+    --ink-soft: #6B6258;
+    --accent: #B8763F;
+    --accent-soft: #E9D9C2;
+    --line: #E2D9C6;
+    --good: #6F8F5C;
+    --bad: #B5533F;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Devanagari", sans-serif;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 480px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; padding: 0 20px 36px; }
+
+  .floral-divider {
+    width: 100%; height: 26px; margin: 14px 0 10px;
+    background-repeat: repeat-x; background-position: center; background-size: 64px 26px; opacity: 0.55;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='64' height='26' viewBox='0 0 64 26'><g fill='none' stroke='%23B8763F' stroke-width='1.3'><path d='M0 13 C 10 13, 10 4, 20 4 C 30 4, 30 13, 40 13 C 50 13, 50 4, 60 4'/><circle cx='20' cy='4' r='2.4' fill='%23B8763F' stroke='none'/><circle cx='40' cy='13' r='2.4' fill='%23B8763F' stroke='none'/><path d='M8 13 q2 6 -4 7' /><path d='M48 4 q2 -6 -4 -7'/></g></svg>");
+  }
+
+  .date-row { text-align: center; margin-top: 16px; }
+  .date-row .day { font-size: 22px; font-weight: 600; }
+  .date-row .full-date { font-size: 18px; color: var(--ink-soft); margin-top: 2px; }
+
+  .currency-row { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
+  .currency-chip {
+    padding: 7px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--card);
+    font-size: 14px; cursor: pointer; color: var(--ink-soft);
+  }
+  .currency-chip.selected { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+
+  .entry-box {
+    width: 100%; min-height: 32vh; border: 1px solid var(--line); border-radius: 16px;
+    background: var(--card); padding: 18px; font-size: 22px; line-height: 1.6; color: var(--ink);
+    resize: none; outline: none; font-family: inherit;
+  }
+  .entry-box::placeholder { color: #B8AF9F; }
+
+  .status-line { text-align: center; min-height: 26px; font-size: 17px; color: var(--ink-soft); margin: 12px 0 4px; transition: opacity 0.4s ease; }
+
+  .detect-card {
+    display: none; background: var(--accent-soft); border: 1px solid var(--accent);
+    border-radius: 16px; padding: 16px; margin: 10px 0 6px;
+  }
+  .detect-card.show { display: block; }
+  .detect-title { font-size: 16px; font-weight: 600; margin-bottom: 10px; }
+  .detect-row { display: flex; gap: 8px; margin-bottom: 8px; }
+  .detect-row input, .detect-row select {
+    flex: 1; font-size: 16px; padding: 10px 12px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--card); color: var(--ink); font-family: inherit;
+  }
+  .chip-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .chip {
+    padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card);
+    font-size: 14px; cursor: pointer;
+  }
+  .chip.selected { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .detect-cats { display: none; }
+  .detect-cats.show { display: flex; }
+  .detect-actions { display: flex; gap: 10px; margin-top: 4px; }
+  .detect-actions button {
+    flex: 1; padding: 12px; border-radius: 12px; border: none; font-size: 15px; font-weight: 600; cursor: pointer;
+  }
+  .btn-add { background: var(--accent); color: #fff; }
+  .btn-dismiss { background: transparent; color: var(--ink-soft); border: 1px solid var(--line) !important; }
+
+  .buttons-row { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
+  .big-btn {
+    flex: 1; min-width: 100px; background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+    padding: 18px 10px; font-size: 17px; color: var(--ink); display: flex; flex-direction: column;
+    align-items: center; gap: 8px; cursor: pointer;
+  }
+  .big-btn:active { background: var(--accent-soft); }
+  .big-btn .icon { font-size: 28px; }
+
+  .quiet-link { text-align: center; font-size: 15px; color: var(--accent); margin-top: 18px; cursor: pointer; text-decoration: underline; }
+
+  .panel {
+    display: none; background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+    padding: 16px; margin-top: 12px;
+  }
+  .panel.show { display: block; }
+
+  .tally-line { text-align: center; font-size: 15px; color: var(--ink-soft); margin-top: 16px; }
+  .tally-line b { color: var(--ink); }
+
+  .entry-row {
+    display: flex; justify-content: space-between; align-items: center; padding: 10px 12px;
+    background: var(--paper); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 6px; font-size: 15px;
+  }
+  .entry-row .meta { color: var(--ink-soft); font-size: 12px; margin-top: 2px; }
+  .entry-row .amt { font-weight: 600; }
+  .entry-row .amt.good { color: var(--good); }
+
+  .balance-row {
+    display: flex; justify-content: space-between; align-items: center; padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .balance-row:last-child { border-bottom: none; }
+  .balance-row .name { font-weight: 600; }
+  .balance-row .amt.owedToMe { color: var(--good); }
+  .balance-row .amt.iOwe { color: var(--bad); }
+  .repay-inline { display: flex; gap: 6px; margin-top: 6px; }
+  .repay-inline input { flex: 1; font-size: 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+  .repay-inline button { padding: 8px 12px; border-radius: 8px; border: none; background: var(--accent-soft); font-size: 13px; cursor: pointer; }
+
+  .date-lookup { display: flex; gap: 8px; margin-bottom: 10px; }
+  .date-lookup input { flex: 1; font-size: 15px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+
+  .note { text-align: center; font-size: 14px; color: var(--ink-soft); margin-top: 22px; line-height: 1.5; }
+
+  .lock-overlay { position: fixed; inset: 0; background: var(--paper); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+  .lock-card { width: 100%; max-width: 360px; padding: 28px 24px; text-align: center; }
+  .lock-title { font-size: 20px; font-weight: 600; margin-bottom: 6px; }
+  .lock-msg { min-height: 22px; font-size: 14px; color: var(--bad); margin-bottom: 10px; }
+  .lock-dots { display: flex; justify-content: center; gap: 14px; margin: 18px 0 22px; }
+  .lock-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--accent); }
+  .lock-dot.filled { background: var(--accent); }
+  .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; max-width: 280px; margin: 0 auto; }
+  .key { padding: 18px 0; font-size: 22px; border-radius: 16px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+  .key:active { background: var(--accent-soft); }
+  .key-blank { border: none; background: transparent; cursor: default; }
+  .key-del { font-size: 18px; }
+</style>
+</head>
+<body>
+<div class="lock-overlay" id="lockOverlay">
+  <div class="lock-card">
+    <div class="floral-divider" style="margin:0 auto 18px;"></div>
+    <div class="lock-title" id="lockTitle">Enter PIN</div>
+    <div class="lock-dots" id="lockDots"></div>
+    <div class="lock-msg" id="lockMsg"></div>
+    <div class="keypad" id="keypad">
+      <button class="key" data-d="1">1</button>
+      <button class="key" data-d="2">2</button>
+      <button class="key" data-d="3">3</button>
+      <button class="key" data-d="4">4</button>
+      <button class="key" data-d="5">5</button>
+      <button class="key" data-d="6">6</button>
+      <button class="key" data-d="7">7</button>
+      <button class="key" data-d="8">8</button>
+      <button class="key" data-d="9">9</button>
+      <button class="key key-blank" disabled></button>
+      <button class="key" data-d="0">0</button>
+      <button class="key key-del" id="keyDel">⌫</button>
+    </div>
+    <div class="quiet-link" id="forgotPinLink" style="margin-top:18px;">Forgot PIN?</div>
+    <div class="quiet-link" id="cancelResetLink" style="margin-top:18px; display:none;">Back to PIN entry</div>
+  </div>
+</div>
+<div class="wrap" id="mainApp" style="display:none;">
+
+  <div class="date-row">
+    <div class="day" id="dayName"></div>
+    <div class="full-date" id="fullDate"></div>
+    <div class="quiet-link" id="backdateLink" style="font-size:13px; margin-top:6px;">Add an entry for an earlier date</div>
+    <input type="date" id="backdateInput" style="display:none; margin-top:8px; font-size:15px; padding:8px; border:1px solid var(--line); border-radius:10px;">
+    <div class="quiet-link" id="backToToday" style="display:none; font-size:13px; margin-top:6px;">Back to today</div>
+  </div>
+
+  <div class="currency-row" id="currencyRow">
+    <div class="currency-chip" data-cur="INR">₹ INR</div>
+    <div class="currency-chip" data-cur="GBP">£ GBP</div>
+  </div>
+
+  <div class="floral-divider"></div>
+
+  <textarea class="entry-box" id="entryBox" placeholder="Write about your day here… or tap the microphone on your keyboard to speak it. If you mention an amount, like ₹80 or £12, I'll quietly offer to log it."></textarea>
+
+  <div class="status-line" id="statusLine"></div>
+
+  <div class="detect-card" id="detectCard">
+    <div class="detect-title">Looks like an amount, log it?</div>
+    <div class="detect-row">
+      <input type="number" id="dAmount" placeholder="Amount" inputmode="decimal">
+      <select id="dCurrency">
+        <option value="INR">₹ INR</option>
+        <option value="GBP">£ GBP</option>
+      </select>
+    </div>
+    <div class="detect-row">
+      <input type="text" id="dItem" placeholder="What for? (e.g. vegetables)">
+    </div>
+    <div class="chip-row">
+      <div class="chip selected" data-kind="spent" id="chipSpent">I spent this</div>
+      <div class="chip" data-kind="repaid" id="chipRepaid">Paid back to me</div>
+    </div>
+    <div class="chip-row detect-cats show" id="detectCats">
+      <div class="chip selected" data-cat="Household/Groceries">Household/Groceries</div>
+      <div class="chip" data-cat="Health/Medicines">Health/Medicines</div>
+      <div class="chip" data-cat="Travel/Outings">Travel/Outings</div>
+      <div class="chip" data-cat="Other">Other</div>
+    </div>
+    <div class="detect-row">
+      <input type="text" id="dFor" placeholder="For whom? (leave blank if just for you)" list="nameList">
+      <datalist id="nameList"></datalist>
+    </div>
+    <div class="detect-actions">
+      <button class="btn-dismiss" id="dismissBtn">Not now</button>
+      <button class="btn-add" id="addDetectedBtn">Add Entry</button>
+    </div>
+  </div>
+
+  <div class="buttons-row">
+    <div class="big-btn" id="photoBtn"><span class="icon">📷</span><span>Photo</span></div>
+    <div class="big-btn" id="videoBtn"><span class="icon">🎥</span><span>Video</span></div>
+    <div class="big-btn" id="voiceBtn"><span class="icon">🎙️</span><span>Voice Note</span></div>
+  </div>
+
+  <div class="tally-line" id="tallyLine">Today's spends: <b>—</b></div>
+
+  <div class="quiet-link" id="toggleToday">See today's entries</div>
+  <div class="panel" id="todayPanel"></div>
+
+  <div class="quiet-link" id="toggleLookup">Look up a different day</div>
+  <div class="panel" id="lookupPanel">
+    <div class="date-lookup">
+      <input type="date" id="lookupDate">
+    </div>
+    <div id="lookupResults"></div>
+  </div>
+
+  <div class="quiet-link" id="toggleSearch">Search your diary</div>
+  <div class="panel" id="searchPanel">
+    <div class="date-lookup">
+      <input type="text" id="searchInput" placeholder="Type a name or word…">
+    </div>
+    <div id="searchResults"></div>
+  </div>
+
+  <div class="quiet-link" id="toggleBalances">See who owes what</div>
+  <div class="panel" id="balancesPanel"></div>
+
+  <div class="quiet-link" id="toggleDrive">Google Drive backup</div>
+  <div class="panel" id="drivePanel"></div>
+
+  <div class="note">Writing, autosave, the expense detection, search, back-dating and the PIN lock all work here. Camera, video and voice are placeholders for now. Switch currency above any time; past entries always keep the currency they were logged in.</div>
+</div>
+
+<script>
+  var days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  var months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  var now = new Date();
+  var todayISO = now.toISOString().slice(0,10);
+  var currentDate = todayISO;
+  function describeDate(iso) {
+    var d = new Date(iso + 'T00:00:00');
+    return { day: days[d.getDay()], full: months[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear() };
+  }
+  document.getElementById('dayName').textContent = days[now.getDay()];
+  document.getElementById('fullDate').textContent = months[now.getMonth()] + ' ' + now.getDate() + ', ' + now.getFullYear();
+  document.getElementById('lookupDate').value = todayISO;
+  document.getElementById('backdateInput').max = todayISO;
+
+  // ---- PIN lock ----
+  var pinKey = 'my-diary-pin';
+  var resetKey = 'my-diary-reset-code';
+  var storedPin = null, storedReset = null;
+  try { storedPin = localStorage.getItem(pinKey); storedReset = localStorage.getItem(resetKey); } catch (e) {}
+
+  var lockMode = storedPin ? 'enterPin' : 'setupPin1';
+  var lockBuffer = '';
+  var tempPin = '';
+  var tempReset = '';
+
+  var lockOverlay = document.getElementById('lockOverlay');
+  var lockTitle = document.getElementById('lockTitle');
+  var lockDots = document.getElementById('lockDots');
+  var lockMsg = document.getElementById('lockMsg');
+  var forgotLink = document.getElementById('forgotPinLink');
+  var cancelResetLink = document.getElementById('cancelResetLink');
+
+  function requiredLen() {
+    return (lockMode === 'setupReset1' || lockMode === 'setupReset2' || lockMode === 'enterReset') ? 6 : 4;
+  }
+
+  function titleFor(mode) {
+    return {
+      enterPin: 'Enter PIN',
+      setupPin1: "Choose a 4-digit PIN for Vishakha",
+      setupPin2: 'Enter it again to confirm',
+      setupReset1: "Now set your own reset code, only you will use this",
+      setupReset2: 'Enter your reset code again to confirm',
+      enterReset: "Enter your reset code",
+      newPin1: "Choose a new PIN for Vishakha",
+      newPin2: 'Enter the new PIN again to confirm'
+    }[mode];
+  }
+
+  function renderLock() {
+    lockTitle.textContent = titleFor(lockMode);
+    var len = requiredLen();
+    var dots = '';
+    for (var i = 0; i < len; i++) dots += '<div class="lock-dot' + (i < lockBuffer.length ? ' filled' : '') + '"></div>';
+    lockDots.innerHTML = dots;
+    forgotLink.style.display = (lockMode === 'enterPin') ? 'block' : 'none';
+    cancelResetLink.style.display = (lockMode === 'enterReset') ? 'block' : 'none';
+  }
+
+  function unlockApp() {
+    lockOverlay.style.display = 'none';
+    document.getElementById('mainApp').style.display = 'flex';
+  }
+
+  function handleComplete() {
+    var val = lockBuffer;
+    if (lockMode === 'setupPin1') {
+      tempPin = val; lockBuffer = ''; lockMode = 'setupPin2'; lockMsg.textContent = '';
+    } else if (lockMode === 'setupPin2') {
+      if (val === tempPin) {
+        try { localStorage.setItem(pinKey, val); } catch (e) {}
+        lockBuffer = ''; lockMode = 'setupReset1'; lockMsg.textContent = '';
+      } else {
+        lockBuffer = ''; lockMode = 'setupPin1'; lockMsg.textContent = "Those didn't match, let's try again";
+      }
+    } else if (lockMode === 'setupReset1') {
+      tempReset = val; lockBuffer = ''; lockMode = 'setupReset2'; lockMsg.textContent = '';
+    } else if (lockMode === 'setupReset2') {
+      if (val === tempReset) {
+        try { localStorage.setItem(resetKey, val); } catch (e) {}
+        lockBuffer = '';
+        unlockApp();
+        return;
+      } else {
+        lockBuffer = ''; lockMode = 'setupReset1'; lockMsg.textContent = "Those didn't match, let's try again";
+      }
+    } else if (lockMode === 'enterPin') {
+      storedPin = localStorage.getItem(pinKey);
+      if (val === storedPin) {
+        lockBuffer = '';
+        unlockApp();
+        return;
+      } else {
+        lockBuffer = ''; lockMsg.textContent = 'Try again';
+      }
+    } else if (lockMode === 'enterReset') {
+      storedReset = localStorage.getItem(resetKey);
+      if (val === storedReset) {
+        lockBuffer = ''; lockMode = 'newPin1'; lockMsg.textContent = '';
+      } else {
+        lockBuffer = ''; lockMsg.textContent = "That's not right";
+      }
+    } else if (lockMode === 'newPin1') {
+      tempPin = val; lockBuffer = ''; lockMode = 'newPin2'; lockMsg.textContent = '';
+    } else if (lockMode === 'newPin2') {
+      if (val === tempPin) {
+        try { localStorage.setItem(pinKey, val); } catch (e) {}
+        lockBuffer = ''; lockMode = 'enterPin'; lockMsg.textContent = '';
+        unlockApp();
+        return;
+      } else {
+        lockBuffer = ''; lockMode = 'newPin1'; lockMsg.textContent = "Those didn't match, let's try again";
+      }
+    }
+    renderLock();
+  }
+
+  document.querySelectorAll('.key[data-d]').forEach(function (key) {
+    key.addEventListener('click', function () {
+      if (lockBuffer.length >= requiredLen()) return;
+      lockBuffer += key.getAttribute('data-d');
+      lockMsg.textContent = '';
+      renderLock();
+      if (lockBuffer.length === requiredLen()) {
+        setTimeout(handleComplete, 150);
+      }
+    });
+  });
+  document.getElementById('keyDel').addEventListener('click', function () {
+    lockBuffer = lockBuffer.slice(0, -1);
+    renderLock();
+  });
+  forgotLink.addEventListener('click', function () {
+    lockMode = 'enterReset'; lockBuffer = ''; lockMsg.textContent = '';
+    renderLock();
+  });
+  cancelResetLink.addEventListener('click', function () {
+    lockMode = 'enterPin'; lockBuffer = ''; lockMsg.textContent = '';
+    renderLock();
+  });
+
+  renderLock();
+
+  var symbols = { INR: '₹', GBP: '£' };
+
+  // ---- currency selector ----
+  var currencyKey = 'my-diary-currency';
+  var currentCurrency = 'INR';
+  try { currentCurrency = localStorage.getItem(currencyKey) || 'INR'; } catch (e) {}
+  function setCurrency(cur) {
+    currentCurrency = cur;
+    try { localStorage.setItem(currencyKey, cur); } catch (e) {}
+    document.querySelectorAll('.currency-chip').forEach(function (c) {
+      c.classList.toggle('selected', c.getAttribute('data-cur') === cur);
+    });
+    document.getElementById('dCurrency').value = cur;
+  }
+  document.querySelectorAll('.currency-chip').forEach(function (chip) {
+    chip.addEventListener('click', function () { setCurrency(chip.getAttribute('data-cur')); });
+  });
+  setCurrency(currentCurrency);
+
+  function flashStatus(text) {
+    var el = document.getElementById('statusLine');
+    el.style.opacity = '1'; el.textContent = text;
+    setTimeout(function () { el.style.opacity = '0'; }, 1800);
+  }
+
+  // ---- diary autosave (kept per day, so past days are never lost) ----
+  var entryBox = document.getElementById('entryBox');
+  var diaryKey = 'my-diary-tryout-diary-v2';
+  var diaryStore = {};
+  try { diaryStore = JSON.parse(localStorage.getItem(diaryKey) || '{}'); } catch (e) { diaryStore = {}; }
+  var savedText = diaryStore[currentDate] || '';
+  entryBox.value = savedText;
+  var saveTimer = null;
+
+  function dateLabel(iso) {
+    var parts = iso.split('-');
+    return months[parseInt(parts[1], 10) - 1].slice(0,3) + ' ' + parseInt(parts[2], 10) + ', ' + parts[0];
+  }
+
+  entryBox.addEventListener('input', function () {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () {
+      var newText = entryBox.value;
+      diaryStore[currentDate] = newText;
+      try { localStorage.setItem(diaryKey, JSON.stringify(diaryStore)); } catch (e) {}
+      flashStatus('Saved safely');
+      checkForExpense(newText);
+      savedText = newText;
+      scheduleDriveBackup();
+    }, 700);
+  });
+
+  // ---- writing for an earlier date ----
+  function switchToDate(iso) {
+    currentDate = iso;
+    savedText = diaryStore[currentDate] || '';
+    entryBox.value = savedText;
+    var d = describeDate(currentDate);
+    document.getElementById('dayName').textContent = d.day;
+    document.getElementById('fullDate').textContent = d.full;
+    document.getElementById('backToToday').style.display = (currentDate === todayISO) ? 'none' : 'block';
+    document.getElementById('backdateLink').style.display = (currentDate === todayISO) ? 'block' : 'none';
+  }
+  document.getElementById('backdateLink').addEventListener('click', function () {
+    document.getElementById('backdateInput').style.display = 'block';
+    document.getElementById('backdateInput').value = currentDate;
+    document.getElementById('backdateInput').focus();
+  });
+  document.getElementById('backdateInput').addEventListener('change', function () {
+    if (this.value) { switchToDate(this.value); flashStatus('Writing for ' + describeDate(this.value).full); }
+  });
+  document.getElementById('backToToday').addEventListener('click', function () {
+    document.getElementById('backdateInput').style.display = 'none';
+    switchToDate(todayISO);
+  });
+
+  ['photoBtn', 'videoBtn', 'voiceBtn'].forEach(function (id) {
+    document.getElementById(id).addEventListener('click', function () { flashStatus('This button will work in the next version'); });
+  });
+
+  // ---- expense data ----
+  var expenseKey = 'my-diary-tryout-expenses-v3';
+  var entries = [];
+  try { entries = JSON.parse(localStorage.getItem(expenseKey) || '[]'); } catch (e) { entries = []; }
+
+  function saveEntries() { try { localStorage.setItem(expenseKey, JSON.stringify(entries)); } catch (e) {} }
+
+  var seedNames = ['Kartik', 'Niranjan', 'Vineeta', 'Radha', 'Om', 'Aarya', 'Sachin', 'Sameer'];
+  function knownNames() {
+    var set = {};
+    seedNames.forEach(function (n) { set[n] = true; });
+    entries.forEach(function (e) { if (e.forPerson) set[e.forPerson] = true; });
+    return Object.keys(set);
+  }
+  function refreshNameList() {
+    var dl = document.getElementById('nameList');
+    dl.innerHTML = '';
+    knownNames().forEach(function (n) {
+      var opt = document.createElement('option'); opt.value = n; dl.appendChild(opt);
+    });
+  }
+  refreshNameList();
+
+  // ---- detection ----
+  var detectCard = document.getElementById('detectCard');
+  var amountPattern = /₹\s?\d+(\.\d+)?|£\s?\d+(\.\d+)?|\b\d+(\.\d+)?\s?(rs\.?|rupees?|gbp|pounds?|quid)\b/gi;
+
+  function guessCurrency(raw) {
+    if (/₹|rs\.?|rupees?/i.test(raw)) return 'INR';
+    if (/£|gbp|pounds?|quid/i.test(raw)) return 'GBP';
+    return currentCurrency;
+  }
+
+  function checkForExpense(newText) {
+    if (detectCard.classList.contains('show')) return;
+    var diff = newText.indexOf(savedText) === 0 ? newText.slice(savedText.length) : newText;
+    var match = diff.match(amountPattern);
+    if (!match) return;
+    var raw = match[match.length - 1];
+    var num = parseFloat(raw.replace(/[^\d.]/g, ''));
+    if (!num) return;
+    document.getElementById('dAmount').value = num;
+    document.getElementById('dCurrency').value = guessCurrency(raw);
+    document.getElementById('dItem').value = '';
+    document.getElementById('dFor').value = '';
+    setKind('spent');
+    refreshNameList();
+    detectCard.classList.add('show');
+  }
+
+  var currentKind = 'spent';
+  var currentCat = 'Household/Groceries';
+  function setKind(kind) {
+    currentKind = kind;
+    document.getElementById('chipSpent').classList.toggle('selected', kind === 'spent');
+    document.getElementById('chipRepaid').classList.toggle('selected', kind === 'repaid');
+    document.getElementById('detectCats').classList.toggle('show', kind === 'spent');
+  }
+  document.getElementById('chipSpent').addEventListener('click', function () { setKind('spent'); });
+  document.getElementById('chipRepaid').addEventListener('click', function () { setKind('repaid'); });
+  document.querySelectorAll('#detectCats .chip').forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      document.querySelectorAll('#detectCats .chip').forEach(function (c) { c.classList.remove('selected'); });
+      chip.classList.add('selected');
+      currentCat = chip.getAttribute('data-cat');
+    });
+  });
+
+  document.getElementById('dismissBtn').addEventListener('click', function () {
+    detectCard.classList.remove('show');
+  });
+
+  document.getElementById('addDetectedBtn').addEventListener('click', function () {
+    var amount = parseFloat(document.getElementById('dAmount').value);
+    var currency = document.getElementById('dCurrency').value;
+    var item = document.getElementById('dItem').value.trim();
+    var forPerson = document.getElementById('dFor').value.trim();
+    if (!amount || amount <= 0) { flashStatus('Please check the amount'); return; }
+    entries.unshift({
+      id: Date.now(), amount: amount, currency: currency,
+      item: item || (currentKind === 'repaid' ? 'Repayment' : 'Expense'),
+      category: currentKind === 'spent' ? currentCat : '', forPerson: forPerson, kind: currentKind,
+      date: currentDate, dateLabel: dateLabel(currentDate)
+    });
+    saveEntries();
+    detectCard.classList.remove('show');
+    flashStatus('Saved safely');
+    refreshNameList();
+    renderTally();
+    scheduleDriveBackup();
+    if (document.getElementById('todayPanel').classList.contains('show')) renderToday();
+    if (document.getElementById('balancesPanel').classList.contains('show')) renderBalances();
+  });
+
+  // ---- search: across every day she has written, by name or word ----
+  function escapeHtml(s) { return s.replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function highlight(text, q) {
+    var idx = text.toLowerCase().indexOf(q.toLowerCase());
+    if (idx === -1) return escapeHtml(text.slice(0, 80));
+    var start = Math.max(0, idx - 30);
+    var end = Math.min(text.length, idx + q.length + 40);
+    var before = escapeHtml(text.slice(start, idx));
+    var mid = escapeHtml(text.slice(idx, idx + q.length));
+    var after = escapeHtml(text.slice(idx + q.length, end));
+    return (start > 0 ? '… ' : '') + before + '<mark style="background:var(--accent);color:#fff;border-radius:4px;padding:0 2px;">' + mid + '</mark>' + after + (end < text.length ? ' …' : '');
+  }
+  document.getElementById('toggleSearch').addEventListener('click', function () {
+    document.getElementById('searchPanel').classList.toggle('show');
+  });
+  document.getElementById('searchInput').addEventListener('input', function () {
+    renderSearch(this.value.trim());
+  });
+  function renderSearch(q) {
+    var results = document.getElementById('searchResults');
+    if (!q) { results.innerHTML = ''; return; }
+    var lower = q.toLowerCase();
+    var html = '';
+    var diaryDates = Object.keys(diaryStore).sort().reverse();
+    diaryDates.forEach(function (iso) {
+      var text = diaryStore[iso];
+      if (text && text.toLowerCase().indexOf(lower) !== -1) {
+        html += '<div class="entry-row" style="display:block;"><div class="meta" style="margin-bottom:4px;">' + dateLabel(iso) + '</div><div>' + highlight(text, q) + '</div></div>';
+      }
+    });
+    var expenseMatches = entries.filter(function (e) {
+      return (e.item && e.item.toLowerCase().indexOf(lower) !== -1) ||
+        (e.forPerson && e.forPerson.toLowerCase().indexOf(lower) !== -1) ||
+        (e.category && e.category.toLowerCase().indexOf(lower) !== -1);
+    });
+    if (expenseMatches.length) { html += expenseMatches.map(entryRowHtml).join(''); }
+    results.innerHTML = html || '<div class="note" style="margin-top:0">No matches yet.</div>';
+  }
+
+  // ---- today's tally (grouped by currency) ----
+  function todayEntries() { return entries.filter(function (e) { return e.date === todayISO; }); }
+
+  function groupSpendByCurrency(list) {
+    var totals = {};
+    list.forEach(function (e) {
+      if (e.kind !== 'spent') return;
+      totals[e.currency] = (totals[e.currency] || 0) + e.amount;
+    });
+    return totals;
+  }
+
+  function formatTotals(totals) {
+    var parts = Object.keys(totals).map(function (cur) {
+      return symbols[cur] + totals[cur].toFixed(0);
+    });
+    return parts.length ? parts.join(' · ') : (symbols[currentCurrency] + '0');
+  }
+
+  function renderTally() {
+    var list = todayEntries();
+    var totals = groupSpendByCurrency(list);
+    document.getElementById('tallyLine').innerHTML = "Today's spends: <b>" + formatTotals(totals) + '</b>' +
+      (list.length ? ' (' + list.length + ' ' + (list.length === 1 ? 'entry' : 'entries') + ')' : '');
+  }
+
+  function entryRowHtml(e) {
+    var sym = symbols[e.currency] || symbols[currentCurrency];
+    var tag = e.forPerson ? (' · ' + (e.kind === 'repaid' ? 'from ' : 'for ') + e.forPerson) : '';
+    var catTag = e.category ? (e.category + tag) : (tag ? tag.replace(' · ', '') : 'Personal');
+    var sign = e.kind === 'repaid' ? '− ' : '';
+    var cls = e.kind === 'repaid' ? 'amt good' : 'amt';
+    return '<div class="entry-row"><div><div>' + (e.item || (e.kind === 'repaid' ? 'Repayment' : 'Expense')) +
+      '</div><div class="meta">' + catTag + ' · ' + e.dateLabel + '</div></div><div class="' + cls + '">' + sign + sym + e.amount.toFixed(0) + '</div></div>';
+  }
+
+  function renderToday() {
+    var list = todayEntries();
+    var html = list.length ? list.map(entryRowHtml).join('') : '<div class="note" style="margin-top:0">Nothing logged yet today.</div>';
+    document.getElementById('todayPanel').innerHTML = html;
+  }
+
+  document.getElementById('toggleToday').addEventListener('click', function () {
+    var panel = document.getElementById('todayPanel');
+    panel.classList.toggle('show');
+    if (panel.classList.contains('show')) renderToday();
+  });
+
+  // ---- lookup a different day ----
+  document.getElementById('toggleLookup').addEventListener('click', function () {
+    document.getElementById('lookupPanel').classList.toggle('show');
+    if (document.getElementById('lookupPanel').classList.contains('show')) renderLookup();
+  });
+  document.getElementById('lookupDate').addEventListener('change', renderLookup);
+  function renderLookup() {
+    var iso = document.getElementById('lookupDate').value;
+    var list = entries.filter(function (e) { return e.date === iso; });
+    var totals = groupSpendByCurrency(list);
+    var html = '';
+    if (diaryStore[iso]) {
+      html += '<div class="entry-row" style="display:block; margin-bottom:10px;"><div class="meta" style="margin-bottom:4px;">What she wrote that day</div><div>' + escapeHtml(diaryStore[iso]).slice(0, 400) + '</div></div>';
+    }
+    html += '<div class="tally-line" style="margin-top:0">Total that day: <b>' + formatTotals(totals) + '</b></div>';
+    html += list.length ? list.map(entryRowHtml).join('') : '<div class="note" style="margin-top:8px">Nothing logged that day.</div>';
+    document.getElementById('lookupResults').innerHTML = html;
+  }
+
+  // ---- balances (grouped by currency per name) ----
+  document.getElementById('toggleBalances').addEventListener('click', function () {
+    var panel = document.getElementById('balancesPanel');
+    panel.classList.toggle('show');
+    if (panel.classList.contains('show')) renderBalances();
+  });
+
+  function computeBalances() {
+    var map = {}; // name -> { currency: amount }
+    entries.forEach(function (e) {
+      if (!e.forPerson) return;
+      if (!map[e.forPerson]) map[e.forPerson] = {};
+      var m = map[e.forPerson];
+      m[e.currency] = m[e.currency] || 0;
+      if (e.kind === 'spent') m[e.currency] += e.amount;
+      if (e.kind === 'repaid') m[e.currency] -= e.amount;
+    });
+    return map;
+  }
+
+  function renderBalances() {
+    var map = computeBalances();
+    var names = Object.keys(map);
+    var panel = document.getElementById('balancesPanel');
+    if (!names.length) { panel.innerHTML = '<div class="note" style="margin-top:0">No one owes anything yet.</div>'; return; }
+    var html = '';
+    names.forEach(function (name) {
+      var byCur = map[name];
+      var lineParts = [];
+      Object.keys(byCur).forEach(function (cur) {
+        var bal = byCur[cur];
+        if (Math.abs(bal) < 0.005) return;
+        var sym = symbols[cur] || cur;
+        lineParts.push(bal > 0 ? ('Owes you ' + sym + bal.toFixed(0)) : ('You owe ' + sym + Math.abs(bal).toFixed(0)));
+      });
+      var summary = lineParts.length ? lineParts.join(', ') : "You're even";
+      html += '<div class="balance-row"><div class="name">' + name + '</div><div class="amt">' + summary + '</div></div>';
+      html += '<div class="repay-inline"><input type="number" placeholder="Amount repaid" id="repayAmt-' + name + '">' +
+        '<select id="repayCur-' + name + '"><option value="INR">₹</option><option value="GBP">£</option></select>' +
+        '<button data-name="' + name + '">Mark repaid</button></div>';
+    });
+    panel.innerHTML = html;
+    names.forEach(function (name) {
+      document.getElementById('repayCur-' + name).value = currentCurrency;
+    });
+    panel.querySelectorAll('button[data-name]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var name = btn.getAttribute('data-name');
+        var amt = parseFloat(document.getElementById('repayAmt-' + name).value);
+        var cur = document.getElementById('repayCur-' + name).value;
+        if (!amt || amt <= 0) return;
+        entries.unshift({ id: Date.now(), amount: amt, currency: cur, item: 'Repayment', category: '', forPerson: name, kind: 'repaid', date: todayISO, dateLabel: months[now.getMonth()].slice(0,3) + ' ' + now.getDate() });
+        saveEntries();
+        flashStatus('Saved safely');
+        renderBalances(); renderTally();
+        scheduleDriveBackup();
+      });
+    });
+  }
+
+  renderTally();
+
+  // ---- Google Drive backup (a safe copy kept in her own Drive; no one else can see it) ----
+  var CLIENT_ID = '720150550645-u6rqful8k5bcgekk4lhjg1ba371ugk52.apps.googleusercontent.com';
+  var DRIVE_SCOPES = 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email';
+  var driveEmailKey = 'my-diary-drive-email';
+  var driveTokenClient = null;
+  var driveAccessToken = null;
+  var driveTokenExpiry = 0;
+  var driveFileId = null;
+  var driveBackupTimer = null;
+  var driveConnected = false;
+  var pendingTokenResolve = null;
+
+  function driveStoredEmail() { try { return localStorage.getItem(driveEmailKey) || ''; } catch (e) { return ''; } }
+
+  function initDriveClient() {
+    if (typeof google === 'undefined' || !google.accounts) { setTimeout(initDriveClient, 400); return; }
+    driveTokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: CLIENT_ID,
+      scope: DRIVE_SCOPES,
+      callback: function (resp) {
+        if (resp.error) {
+          driveConnected = false;
+          if (pendingTokenResolve) { var rej = pendingTokenResolve; pendingTokenResolve = null; rej(false); }
+          else renderDrivePanel('Tap Connect to link Google Drive again.');
+          return;
+        }
+        driveAccessToken = resp.access_token;
+        driveTokenExpiry = Date.now() + ((resp.expires_in || 3000) * 1000) - 60000;
+        driveConnected = true;
+        if (pendingTokenResolve) { var res = pendingTokenResolve; pendingTokenResolve = null; res(true); }
+        else { fetchDriveEmailThenProceed(); }
+      }
+    });
+    renderDrivePanel();
+    if (driveStoredEmail()) { driveTokenClient.requestAccessToken({ prompt: '', hint: driveStoredEmail() }); }
+  }
+
+  function fetchDriveEmailThenProceed() {
+    fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + driveAccessToken } })
+      .then(function (r) { return r.json(); })
+      .then(function (info) {
+        if (info && info.email) { try { localStorage.setItem(driveEmailKey, info.email); } catch (e) {} }
+        renderDrivePanel();
+        runDriveBackup();
+      })
+      .catch(function () { renderDrivePanel(); runDriveBackup(); });
+  }
+
+  function connectDrive(forceChooser) {
+    if (!driveTokenClient) return;
+    pendingTokenResolve = null;
+    var opts = forceChooser ? { prompt: 'select_account' } : { prompt: '' };
+    if (!forceChooser && driveStoredEmail()) opts.hint = driveStoredEmail();
+    driveTokenClient.requestAccessToken(opts);
+  }
+
+  function ensureDriveToken(cb) {
+    if (driveAccessToken && Date.now() < driveTokenExpiry) { cb(true); return; }
+    if (!driveTokenClient) { cb(false); return; }
+    pendingTokenResolve = cb;
+    var opts = { prompt: '' };
+    if (driveStoredEmail()) opts.hint = driveStoredEmail();
+    driveTokenClient.requestAccessToken(opts);
+  }
+
+  function findOrCreateDriveFile(cb) {
+    if (driveFileId) { cb(driveFileId); return; }
+    fetch('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=' + encodeURIComponent("name='my-diary-backup.json'") + '&fields=files(id,name)', {
+      headers: { Authorization: 'Bearer ' + driveAccessToken }
+    }).then(function (r) { return r.json(); }).then(function (data) {
+      if (data.files && data.files.length) { driveFileId = data.files[0].id; cb(driveFileId); return; }
+      var metadata = { name: 'my-diary-backup.json', parents: ['appDataFolder'] };
+      var boundary = 'diarybound' + Date.now();
+      var body = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(metadata) +
+        '\r\n--' + boundary + '\r\nContent-Type: application/json\r\n\r\n{}\r\n--' + boundary + '--';
+      fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + driveAccessToken, 'Content-Type': 'multipart/related; boundary=' + boundary },
+        body: body
+      }).then(function (r) { return r.json(); }).then(function (data2) { driveFileId = data2.id; cb(driveFileId); })
+        .catch(function () { cb(null); });
+    }).catch(function () { cb(null); });
+  }
+
+  function runDriveBackup() {
+    if (!driveConnected) return;
+    ensureDriveToken(function (ok) {
+      if (!ok) { renderDrivePanel('Tap Connect to resume backup.'); return; }
+      findOrCreateDriveFile(function (fileId) {
+        if (!fileId) { renderDrivePanel('Backup did not go through, will try again soon.'); return; }
+        var payload = JSON.stringify({ diary: diaryStore, expenses: entries, currency: currentCurrency, savedAt: new Date().toISOString() });
+        fetch('https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=media', {
+          method: 'PATCH',
+          headers: { Authorization: 'Bearer ' + driveAccessToken, 'Content-Type': 'application/json' },
+          body: payload
+        }).then(function (r) {
+          if (r.ok) {
+            try { localStorage.setItem('my-diary-last-backup', new Date().toISOString()); } catch (e) {}
+            renderDrivePanel();
+          } else { renderDrivePanel('Backup did not go through, will try again soon.'); }
+        }).catch(function () { renderDrivePanel('Backup did not go through, will try again soon.'); });
+      });
+    });
+  }
+
+  function scheduleDriveBackup() {
+    if (!driveConnected) return;
+    clearTimeout(driveBackupTimer);
+    driveBackupTimer = setTimeout(runDriveBackup, 2500);
+  }
+
+  function restoreFromDrive() {
+    if (!confirm('This will replace what is on this phone with the last Google Drive backup. Continue?')) return;
+    ensureDriveToken(function (ok) {
+      if (!ok) { renderDrivePanel('Tap Connect first.'); return; }
+      findOrCreateDriveFile(function (fileId) {
+        if (!fileId) return;
+        fetch('https://www.googleapis.com/drive/v3/files/' + fileId + '?alt=media', {
+          headers: { Authorization: 'Bearer ' + driveAccessToken }
+        }).then(function (r) { return r.json(); }).then(function (data) {
+          if (data && data.diary) {
+            diaryStore = data.diary || {};
+            entries = data.expenses || [];
+            if (data.currency) setCurrency(data.currency);
+            try { localStorage.setItem(diaryKey, JSON.stringify(diaryStore)); } catch (e) {}
+            saveEntries();
+            switchToDate(currentDate);
+            renderTally(); refreshNameList();
+            flashStatus('Restored from Google Drive');
+          } else {
+            flashStatus('No backup found yet');
+          }
+        }).catch(function () { flashStatus('Could not restore right now'); });
+      });
+    });
+  }
+
+  function renderDrivePanel(message) {
+    var panel = document.getElementById('drivePanel');
+    var email = driveStoredEmail();
+    var lastBackup = '';
+    try { lastBackup = localStorage.getItem('my-diary-last-backup') || ''; } catch (e) {}
+    var html = '';
+    if (!driveConnected && !email) {
+      html += '<div class="note" style="margin-top:0">Keep a safe copy of everything in your own Google Drive. No one else can see it.</div>';
+      html += '<div class="buttons-row" style="margin-top:10px;"><button class="btn-add" id="connectDriveBtn" style="flex:none; padding:12px 20px; border-radius:12px; border:none;">Connect Google Drive</button></div>';
+    } else {
+      html += '<div class="note" style="margin-top:0">' + (driveConnected ? ('Connected as ' + email) : ('Was connected as ' + email + ', tap below to resume')) + '</div>';
+      if (lastBackup) {
+        var d = new Date(lastBackup);
+        html += '<div class="note" style="margin-top:4px;">Last backed up: ' + d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '</div>';
+      }
+      if (message) html += '<div class="note" style="margin-top:4px; color: var(--bad);">' + message + '</div>';
+      html += '<div class="buttons-row" style="margin-top:10px;">';
+      html += '<button class="btn-add" id="backupNowBtn" style="flex:none; padding:12px 18px; border-radius:12px; border:none;">Back up now</button>';
+      html += '<button class="btn-dismiss" id="restoreDriveBtn" style="flex:none; padding:12px 18px; border-radius:12px;">Restore from Drive</button>';
+      html += '</div>';
+      html += '<div class="quiet-link" id="switchDriveAccount" style="margin-top:14px; font-size:13px;">Switch Google Account</div>';
+    }
+    panel.innerHTML = html;
+    var cBtn = document.getElementById('connectDriveBtn');
+    if (cBtn) cBtn.addEventListener('click', function () { connectDrive(true); });
+    var bBtn = document.getElementById('backupNowBtn');
+    if (bBtn) bBtn.addEventListener('click', function () { flashStatus('Backing up…'); runDriveBackup(); });
+    var rBtn = document.getElementById('restoreDriveBtn');
+    if (rBtn) rBtn.addEventListener('click', restoreFromDrive);
+    var sBtn = document.getElementById('switchDriveAccount');
+    if (sBtn) sBtn.addEventListener('click', function () { driveFileId = null; connectDrive(true); });
+  }
+
+  document.getElementById('toggleDrive').addEventListener('click', function () {
+    document.getElementById('drivePanel').classList.toggle('show');
+    renderDrivePanel();
+  });
+
+  window.addEventListener('load', initDriveClient);
+
+  // ---- install like a real app, and keep working offline ----
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    });
+  }
+</script>
+</body>
+</html>
