@@ -218,6 +218,7 @@
     <div class="quiet-link" id="backdateLink" style="font-size:13px; margin-top:6px;">Add an entry for an earlier date</div>
     <input type="date" id="backdateInput" style="display:none; margin-top:8px; font-size:15px; padding:8px; border:1px solid var(--line); border-radius:10px;">
     <div class="quiet-link" id="backToToday" style="display:none; font-size:13px; margin-top:6px;">Back to today</div>
+    <div class="quiet-link" id="shareEntryLink" style="font-size:13px; margin-top:6px;">📤 Share this entry</div>
   </div>
 
   <div class="currency-row" id="currencyRow">
@@ -311,7 +312,7 @@
   <div class="quiet-link" id="toggleDrive">Google Drive backup</div>
   <div class="panel" id="drivePanel"></div>
 
-  <div class="note">Writing, autosave, the expense detection, search, a calendar view, back-dating, photos, videos, voice notes and the PIN lock all work here. Photos and voice notes are backed up to Google Drive; videos stay only on this phone, since video files are large. Switch currency above any time; past entries always keep the currency they were logged in.</div>
+  <div class="note">Writing, autosave, the expense detection, search, a calendar view, sharing a day's entry, back-dating, photos, videos, voice notes and the PIN lock all work here. Photos and voice notes are backed up to Google Drive; videos stay only on this phone, since video files are large. Switch currency above any time; past entries always keep the currency they were logged in.</div>
 </div>
 <div class="photo-overlay" id="photoOverlay"><img id="photoOverlayImg" src="" style="display:none;"><video id="photoOverlayVideo" controls playsinline style="display:none;"></video></div>
 
@@ -537,6 +538,34 @@
   document.getElementById('backToToday').addEventListener('click', function () {
     document.getElementById('backdateInput').style.display = 'none';
     switchToDate(todayISO);
+  });
+
+  // ---- share one day's entry (hands off to the phone's own share sheet, nothing passes through any server) ----
+  document.getElementById('shareEntryLink').addEventListener('click', function () {
+    var d = describeDate(currentDate);
+    var text = entryBox.value.trim();
+    var dayExpenses = (typeof entries !== 'undefined') ? entries.filter(function (e) { return e.date === currentDate; }) : [];
+    if (!text && !dayExpenses.length) { flashStatus('Nothing written for this day yet'); return; }
+    var body = d.full;
+    if (text) body += '\n\n' + text;
+    if (dayExpenses.length) {
+      body += '\n\nExpenses:';
+      dayExpenses.forEach(function (e) {
+        var sym = symbols[e.currency] || '';
+        var sign = e.kind === 'repaid' ? '− ' : '';
+        var who = e.forPerson ? (' (' + (e.kind === 'repaid' ? 'from ' : 'for ') + e.forPerson + ')') : '';
+        body += '\n' + sign + sym + e.amount.toFixed(0) + ' — ' + (e.item || 'Expense') + who;
+      });
+    }
+    if (navigator.share) {
+      navigator.share({ title: "Vishu's Diary — " + d.full, text: body }).catch(function () {});
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(body).then(function () {
+        flashStatus('Copied — paste it into WhatsApp or Messages');
+      }).catch(function () { flashStatus('Could not share on this device'); });
+    } else {
+      flashStatus('Could not share on this device');
+    }
   });
 
   // ---- calendar (month view, like a simple Google-Calendar-style grid) ----
