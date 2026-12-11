@@ -123,6 +123,12 @@
   }
   .panel.show { display: block; }
 
+  .sync-banner {
+    background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 12px;
+    padding: 10px 14px; margin-top: 16px; font-size: 14px; text-align: center; color: var(--ink);
+  }
+  .sync-banner-action { display: block; color: var(--accent); font-weight: 600; text-decoration: underline; cursor: pointer; margin-top: 4px; }
+
   .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
   .cal-nav { font-size: 20px; color: var(--accent); padding: 4px 12px; cursor: pointer; border-radius: 8px; }
   .cal-nav:active { background: var(--accent-soft); }
@@ -211,6 +217,11 @@
   </div>
 </div>
 <div class="wrap" id="mainApp" style="display:none;">
+
+  <div class="sync-banner" id="syncBanner" style="display:none;">
+    Newer entries found from your other device.
+    <span class="sync-banner-action" id="syncBannerAction">Tap to bring them in</span>
+  </div>
 
   <div class="date-row">
     <div class="day" id="dayName"></div>
@@ -312,7 +323,7 @@
   <div class="quiet-link" id="toggleDrive">Google Drive backup</div>
   <div class="panel" id="drivePanel"></div>
 
-  <div class="note">Writing, autosave, the expense detection, search, a calendar view, sharing a day's entry, back-dating, photos, videos, voice notes and the PIN lock all work here. Photos and voice notes are backed up to Google Drive; videos stay only on this phone, since video files are large. Switch currency above any time; past entries always keep the currency they were logged in.</div>
+  <div class="note">Writing, autosave, the expense detection, search, a calendar view, sharing a day's entry, back-dating, photos, videos, voice notes and the PIN lock all work here. Photos, voice notes and videos are all backed up to Google Drive, so they carry across phones and laptops. Each time the app opens, it quietly checks whether there's something newer from another device and shows a banner to bring it in, nothing is ever replaced without a tap. Switch currency above any time; past entries always keep the currency they were logged in.</div>
 </div>
 <div class="photo-overlay" id="photoOverlay"><img id="photoOverlayImg" src="" style="display:none;"><video id="photoOverlayVideo" controls playsinline style="display:none;"></video></div>
 
@@ -705,6 +716,24 @@
       if (!db) { cb(false); return; }
       var tx = db.transaction('videos', 'readwrite');
       tx.objectStore('videos')['delete'](id);
+      tx.oncomplete = function () { cb(true); };
+      tx.onerror = function () { cb(false); };
+    });
+  }
+  function getAllVideos(cb) {
+    openVideoDB(function (db) {
+      if (!db) { cb([]); return; }
+      var tx = db.transaction('videos', 'readonly');
+      var req = tx.objectStore('videos').getAll();
+      req.onsuccess = function () { cb(req.result || []); };
+      req.onerror = function () { cb([]); };
+    });
+  }
+  function putVideoRecord(record, cb) {
+    openVideoDB(function (db) {
+      if (!db) { cb(false); return; }
+      var tx = db.transaction('videos', 'readwrite');
+      tx.objectStore('videos').put(record);
       tx.oncomplete = function () { cb(true); };
       tx.onerror = function () { cb(false); };
     });
@@ -1191,8 +1220,33 @@
   var driveBackupTimer = null;
   var driveConnected = false;
   var pendingTokenResolve = null;
+  var lastKnownSavedAtKey = 'my-diary-last-known-savedat';
 
   function driveStoredEmail() { try { return localStorage.getItem(driveEmailKey) || ''; } catch (e) { return ''; } }
+
+  function blobToDataURL(blob) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(reader.result); };
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  }
+  function dataURLToBlob(dataUrl) { return fetch(dataUrl).then(function (r) { return r.blob(); }); }
+  function clearAllVideos(cb) {
+    openVideoDB(function (db) {
+      if (!db) { cb(); return; }
+      var tx = db.transaction('videos', 'readwrite');
+      tx.objectStore('videos').clear();
+      tx.oncomplete = function () { cb(); };
+      tx.onerror = function () { cb(); };
+    });
+  }
+  function putVideoRecordAsPromise(record) {
+    return new Promise(function (resolve) { putVideoRecord(record, function () { resolve(); }); });
+  }
+  function showSyncBanner() { document.getElementById('syncBanner').style.display = 'block'; }
+  function hideSyncBanner() { document.getElementById('syncBanner').style.display = 'none'; }
 
   function initDriveClient() {
     if (typeof google === 'undefined' || !google.accounts) { setTimeout(initDriveClient, 400); return; }
@@ -1223,9 +1277,30 @@
       .then(function (info) {
         if (info && info.email) { try { localStorage.setItem(driveEmailKey, info.email); } catch (e) {} }
         renderDrivePanel();
-        runDriveBackup();
+        checkRemoteForUpdate();
       })
-      .catch(function () { renderDrivePanel(); runDriveBackup(); });
+      .catch(function () { renderDrivePanel(); checkRemoteForUpdate(); });
+  }
+
+  // ---- checks Drive for something newer from another device, rather than blindly overwriting it ----
+  function checkRemoteForUpdate() {
+    findOrCreateDriveFile(function (fileId) {
+      if (!fileId) { renderDrivePanel(); return; }
+      fetch('https://www.googleapis.com/drive/v3/files/' + fileId + '?alt=media', {
+        headers: { Authorization: 'Bearer ' + driveAccessToken }
+      }).then(function (r) { return r.json(); }).then(function (data) {
+        var remoteSavedAt = data && data.savedAt;
+        if (!remoteSavedAt) {
+          // nothing backed up anywhere yet, safe to seed Drive with what's on this device
+          runDriveBackup();
+          return;
+        }
+        var localKnown = null;
+        try { localKnown = localStorage.getItem(lastKnownSavedAtKey); } catch (e) {}
+        if (!localKnown || new Date(remoteSavedAt) > new Date(localKnown)) { showSyncBanner(); }
+        renderDrivePanel();
+      }).catch(function () { renderDrivePanel(); });
+    });
   }
 
   function connectDrive(forceChooser) {
@@ -1270,17 +1345,32 @@
       if (!ok) { renderDrivePanel('Tap Connect to resume backup.'); return; }
       findOrCreateDriveFile(function (fileId) {
         if (!fileId) { renderDrivePanel('Backup did not go through, will try again soon.'); return; }
-        var payload = JSON.stringify({ diary: diaryStore, expenses: entries, currency: currentCurrency, photos: photoStore, voices: voiceStore, savedAt: new Date().toISOString() });
-        fetch('https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=media', {
-          method: 'PATCH',
-          headers: { Authorization: 'Bearer ' + driveAccessToken, 'Content-Type': 'application/json' },
-          body: payload
-        }).then(function (r) {
-          if (r.ok) {
-            try { localStorage.setItem('my-diary-last-backup', new Date().toISOString()); } catch (e) {}
-            renderDrivePanel();
-          } else { renderDrivePanel('Backup did not go through, will try again soon.'); }
-        }).catch(function () { renderDrivePanel('Backup did not go through, will try again soon.'); });
+        getAllVideos(function (videoRecords) {
+          Promise.all(videoRecords.map(function (v) {
+            return blobToDataURL(v.blob).then(function (dataUrl) {
+              return { id: v.id, date: v.date, mime: v.mime, createdAt: v.createdAt, dataUrl: dataUrl };
+            });
+          })).then(function (videosForBackup) {
+            var savedAtValue = new Date().toISOString();
+            var payload = JSON.stringify({
+              diary: diaryStore, expenses: entries, currency: currentCurrency,
+              photos: photoStore, voices: voiceStore, videos: videosForBackup, savedAt: savedAtValue
+            });
+            fetch('https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=media', {
+              method: 'PATCH',
+              headers: { Authorization: 'Bearer ' + driveAccessToken, 'Content-Type': 'application/json' },
+              body: payload
+            }).then(function (r) {
+              if (r.ok) {
+                try {
+                  localStorage.setItem('my-diary-last-backup', savedAtValue);
+                  localStorage.setItem(lastKnownSavedAtKey, savedAtValue);
+                } catch (e) {}
+                renderDrivePanel();
+              } else { renderDrivePanel('Backup did not go through, will try again soon.'); }
+            }).catch(function () { renderDrivePanel('Backup did not go through, will try again soon.'); });
+          }).catch(function () { renderDrivePanel('Backup did not go through, will try again soon.'); });
+        });
       });
     });
   }
@@ -1291,8 +1381,8 @@
     driveBackupTimer = setTimeout(runDriveBackup, 2500);
   }
 
-  function restoreFromDrive() {
-    if (!confirm('This will replace what is on this phone with the last Google Drive backup. Continue?')) return;
+  function restoreFromDrive(skipConfirm) {
+    if (!skipConfirm && !confirm('This will replace what is on this phone with the last Google Drive backup. Continue?')) return;
     ensureDriveToken(function (ok) {
       if (!ok) { renderDrivePanel('Tap Connect first.'); return; }
       findOrCreateDriveFile(function (fileId) {
@@ -1310,9 +1400,20 @@
             saveEntries();
             savePhotos();
             saveVoices();
-            switchToDate(currentDate);
-            renderTally(); refreshNameList();
-            flashStatus('Restored from Google Drive');
+            var incomingVideos = data.videos || [];
+            clearAllVideos(function () {
+              Promise.all(incomingVideos.map(function (v) {
+                return dataURLToBlob(v.dataUrl).then(function (blob) {
+                  return putVideoRecordAsPromise({ id: v.id, date: v.date, blob: blob, mime: v.mime || blob.type, createdAt: v.createdAt });
+                });
+              })).then(function () {
+                switchToDate(currentDate);
+                renderTally(); refreshNameList();
+                try { if (data.savedAt) localStorage.setItem(lastKnownSavedAtKey, data.savedAt); } catch (e) {}
+                hideSyncBanner();
+                flashStatus('Restored from Google Drive');
+              });
+            });
           } else {
             flashStatus('No backup found yet');
           }
@@ -1349,7 +1450,7 @@
     var bBtn = document.getElementById('backupNowBtn');
     if (bBtn) bBtn.addEventListener('click', function () { flashStatus('Backing up…'); runDriveBackup(); });
     var rBtn = document.getElementById('restoreDriveBtn');
-    if (rBtn) rBtn.addEventListener('click', restoreFromDrive);
+    if (rBtn) rBtn.addEventListener('click', function () { restoreFromDrive(); });
     var sBtn = document.getElementById('switchDriveAccount');
     if (sBtn) sBtn.addEventListener('click', function () { driveFileId = null; connectDrive(true); });
   }
@@ -1357,6 +1458,10 @@
   document.getElementById('toggleDrive').addEventListener('click', function () {
     document.getElementById('drivePanel').classList.toggle('show');
     renderDrivePanel();
+  });
+
+  document.getElementById('syncBannerAction').addEventListener('click', function () {
+    restoreFromDrive(true);
   });
 
   window.addEventListener('load', initDriveClient);
