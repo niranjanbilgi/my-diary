@@ -1320,6 +1320,18 @@
     driveTokenClient.requestAccessToken(opts);
   }
 
+  // used when someone explicitly taps a Drive button and the connection has lapsed:
+  // opens a real Google window that waits for a tap, instead of a silent attempt that
+  // can flash and close before there's anything to read or approve
+  function ensureDriveTokenInteractive(cb) {
+    if (driveAccessToken && Date.now() < driveTokenExpiry) { cb(true); return; }
+    if (!driveTokenClient) { cb(false); return; }
+    pendingTokenResolve = cb;
+    var opts = { prompt: 'consent' };
+    if (driveStoredEmail()) opts.hint = driveStoredEmail();
+    driveTokenClient.requestAccessToken(opts);
+  }
+
   function findOrCreateDriveFile(cb) {
     if (driveFileId) { cb(driveFileId); return; }
     fetch('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=' + encodeURIComponent("name='my-diary-backup.json'") + '&fields=files(id,name)', {
@@ -1341,7 +1353,8 @@
 
   function runDriveBackup(forceReconnect) {
     if (!driveConnected && !forceReconnect) return;
-    ensureDriveToken(function (ok) {
+    var tokenFn = (!driveConnected && forceReconnect) ? ensureDriveTokenInteractive : ensureDriveToken;
+    tokenFn(function (ok) {
       if (!ok) { renderDrivePanel('Tap Connect to resume backup.'); return; }
       findOrCreateDriveFile(function (fileId) {
         if (!fileId) { renderDrivePanel('Backup did not go through, will try again soon.'); return; }
@@ -1383,7 +1396,8 @@
 
   function restoreFromDrive(skipConfirm) {
     if (!skipConfirm && !confirm('This will replace what is on this phone with the last Google Drive backup. Continue?')) return;
-    ensureDriveToken(function (ok) {
+    var tokenFn = driveConnected ? ensureDriveToken : ensureDriveTokenInteractive;
+    tokenFn(function (ok) {
       if (!ok) { renderDrivePanel('Tap Connect first.'); return; }
       findOrCreateDriveFile(function (fileId) {
         if (!fileId) return;
