@@ -292,9 +292,11 @@
   </div>
   <input type="file" id="photoInput" accept="image/*" capture="environment" style="display:none;">
   <input type="file" id="videoInput" accept="video/*" capture="environment" style="display:none;">
+  <input type="file" id="audioFileInput" accept="audio/*" style="display:none;">
   <div class="photo-gallery" id="photoGallery"></div>
   <div class="video-gallery" id="videoGallery"></div>
   <div class="voice-gallery" id="voiceGallery"></div>
+  <div class="quiet-link" id="attachAudioLink" style="font-size:13px; margin-top:6px;">🎵 Attach a song or audio file</div>
 
   <div class="tally-line" id="tallyLine">Today's spends: <b>—</b></div>
 
@@ -323,7 +325,7 @@
   <div class="quiet-link" id="toggleDrive">Google Drive backup</div>
   <div class="panel" id="drivePanel"></div>
 
-  <div class="note">Writing, autosave, the expense detection, search, a calendar view, sharing a day's entry, back-dating, photos, videos, voice notes and the PIN lock all work here. Photos, voice notes and videos are all backed up to Google Drive, so they carry across phones and laptops. Each time the app opens, it quietly checks whether there's something newer from another device and shows a banner to bring it in, nothing is ever replaced without a tap. Switch currency above any time; past entries always keep the currency they were logged in.</div>
+  <div class="note">Writing, autosave, the expense detection, search, a calendar view, sharing a day's entry, back-dating, photos, videos, voice notes, attached songs and the PIN lock all work here. Photos, voice notes, videos and attached songs are all backed up to Google Drive, so they carry across phones and laptops. Each time the app opens, it quietly checks whether there's something newer from another device and shows a banner to bring it in, nothing is ever replaced without a tap. Switch currency above any time; past entries always keep the currency they were logged in.</div>
 </div>
 <div class="photo-overlay" id="photoOverlay"><img id="photoOverlayImg" src="" style="display:none;"><video id="photoOverlayVideo" controls playsinline style="display:none;"></video></div>
 
@@ -779,6 +781,113 @@
   });
   renderVideos();
 
+  // ---- attached songs, e.g. mp3 files picked from the phone (kept per day, backed up to Drive like photos and videos) ----
+  var audioDB = null;
+  function openAudioDB(cb) {
+    if (audioDB) { cb(audioDB); return; }
+    if (!window.indexedDB) { cb(null); return; }
+    var req = indexedDB.open('vishus-diary-songs', 1);
+    req.onupgradeneeded = function (e) {
+      var db = e.target.result;
+      if (!db.objectStoreNames.contains('songs')) {
+        var store = db.createObjectStore('songs', { keyPath: 'id' });
+        store.createIndex('date', 'date', { unique: false });
+      }
+    };
+    req.onsuccess = function (e) { audioDB = e.target.result; cb(audioDB); };
+    req.onerror = function () { cb(null); };
+  }
+  function addSong(file, date, cb) {
+    openAudioDB(function (db) {
+      if (!db) { cb(false); return; }
+      var id = Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+      var tx = db.transaction('songs', 'readwrite');
+      tx.objectStore('songs').put({ id: id, date: date, blob: file, mime: file.type, name: file.name, createdAt: new Date().toISOString() });
+      tx.oncomplete = function () { cb(true); };
+      tx.onerror = function () { cb(false); };
+    });
+  }
+  function getSongsForDate(date, cb) {
+    openAudioDB(function (db) {
+      if (!db) { cb([]); return; }
+      var tx = db.transaction('songs', 'readonly');
+      var idx = tx.objectStore('songs').index('date');
+      var req = idx.getAll(IDBKeyRange.only(date));
+      req.onsuccess = function () { cb(req.result || []); };
+      req.onerror = function () { cb([]); };
+    });
+  }
+  function deleteSong(id, cb) {
+    openAudioDB(function (db) {
+      if (!db) { cb(false); return; }
+      var tx = db.transaction('songs', 'readwrite');
+      tx.objectStore('songs')['delete'](id);
+      tx.oncomplete = function () { cb(true); };
+      tx.onerror = function () { cb(false); };
+    });
+  }
+  function getAllSongs(cb) {
+    openAudioDB(function (db) {
+      if (!db) { cb([]); return; }
+      var tx = db.transaction('songs', 'readonly');
+      var req = tx.objectStore('songs').getAll();
+      req.onsuccess = function () { cb(req.result || []); };
+      req.onerror = function () { cb([]); };
+    });
+  }
+  function putSongRecord(record, cb) {
+    openAudioDB(function (db) {
+      if (!db) { cb(false); return; }
+      var tx = db.transaction('songs', 'readwrite');
+      tx.objectStore('songs').put(record);
+      tx.oncomplete = function () { cb(true); };
+      tx.onerror = function () { cb(false); };
+    });
+  }
+  function clearAllSongs(cb) {
+    openAudioDB(function (db) {
+      if (!db) { cb(); return; }
+      var tx = db.transaction('songs', 'readwrite');
+      tx.objectStore('songs').clear();
+      tx.oncomplete = function () { cb(); };
+      tx.onerror = function () { cb(); };
+    });
+  }
+  function putSongRecordAsPromise(record) {
+    return new Promise(function (resolve) { putSongRecord(record, function () { resolve(); }); });
+  }
+  function renderSongs() {
+    var gallery = document.getElementById('voiceGallery');
+    getSongsForDate(currentDate, function (list) {
+      var html = list.map(function (s) {
+        var url = URL.createObjectURL(s.blob);
+        return '<div class="media-row" data-id="' + s.id + '" data-kind="song"><div style="font-size:13px; margin-bottom:4px;">🎵 ' + (s.name || 'Song') + '</div><audio controls src="' + url + '"></audio><div class="media-remove" data-id="' + s.id + '" data-kind="song">Remove this song</div></div>';
+      }).join('');
+      gallery.insertAdjacentHTML('beforeend', html);
+    });
+  }
+  document.getElementById('attachAudioLink').addEventListener('click', function () {
+    document.getElementById('audioFileInput').click();
+  });
+  document.getElementById('audioFileInput').addEventListener('change', function (ev) {
+    var file = ev.target.files && ev.target.files[0];
+    ev.target.value = '';
+    if (!file) return;
+    flashStatus('Saving song…');
+    addSong(file, currentDate, function (ok) {
+      if (ok) { flashStatus('Song added'); renderVoices(); }
+      else { flashStatus('Could not save that song'); }
+    });
+  });
+  document.getElementById('voiceGallery').addEventListener('click', function (ev) {
+    var rmSong = ev.target.closest('.media-remove[data-kind="song"]');
+    if (rmSong) {
+      var sid = rmSong.getAttribute('data-id');
+      deleteSong(sid, function () { renderVoices(); });
+      scheduleDriveBackup();
+    }
+  });
+
   // ---- voice notes (kept per day, backed up to Drive like photos) ----
   var voiceKey = 'my-diary-tryout-voices-v1';
   var voiceStore = {};
@@ -793,10 +902,11 @@
     gallery.innerHTML = list.map(function (v) {
       return '<div class="media-row" data-id="' + v.id + '"><audio controls src="' + v.dataUrl + '"></audio><div class="media-remove" data-id="' + v.id + '">Remove this voice note</div></div>';
     }).join('');
+    renderSongs();
   }
   document.getElementById('voiceGallery').addEventListener('click', function (ev) {
     var rm = ev.target.closest('.media-remove');
-    if (!rm) return;
+    if (!rm || rm.getAttribute('data-kind') === 'song') return;
     var id = rm.getAttribute('data-id');
     voiceStore[currentDate] = (voiceStore[currentDate] || []).filter(function (v) { return v.id !== id; });
     saveVoices();
@@ -1359,30 +1469,41 @@
       findOrCreateDriveFile(function (fileId) {
         if (!fileId) { renderDrivePanel('Backup did not go through, will try again soon.'); return; }
         getAllVideos(function (videoRecords) {
-          Promise.all(videoRecords.map(function (v) {
-            return blobToDataURL(v.blob).then(function (dataUrl) {
-              return { id: v.id, date: v.date, mime: v.mime, createdAt: v.createdAt, dataUrl: dataUrl };
-            });
-          })).then(function (videosForBackup) {
-            var savedAtValue = new Date().toISOString();
-            var payload = JSON.stringify({
-              diary: diaryStore, expenses: entries, currency: currentCurrency,
-              photos: photoStore, voices: voiceStore, videos: videosForBackup, savedAt: savedAtValue
-            });
-            fetch('https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=media', {
-              method: 'PATCH',
-              headers: { Authorization: 'Bearer ' + driveAccessToken, 'Content-Type': 'application/json' },
-              body: payload
-            }).then(function (r) {
-              if (r.ok) {
-                try {
-                  localStorage.setItem('my-diary-last-backup', savedAtValue);
-                  localStorage.setItem(lastKnownSavedAtKey, savedAtValue);
-                } catch (e) {}
-                renderDrivePanel();
-              } else { renderDrivePanel('Backup did not go through, will try again soon.'); }
+          getAllSongs(function (songRecords) {
+            Promise.all([
+              Promise.all(videoRecords.map(function (v) {
+                return blobToDataURL(v.blob).then(function (dataUrl) {
+                  return { id: v.id, date: v.date, mime: v.mime, createdAt: v.createdAt, dataUrl: dataUrl };
+                });
+              })),
+              Promise.all(songRecords.map(function (s) {
+                return blobToDataURL(s.blob).then(function (dataUrl) {
+                  return { id: s.id, date: s.date, mime: s.mime, name: s.name, createdAt: s.createdAt, dataUrl: dataUrl };
+                });
+              }))
+            ]).then(function (results) {
+              var videosForBackup = results[0];
+              var songsForBackup = results[1];
+              var savedAtValue = new Date().toISOString();
+              var payload = JSON.stringify({
+                diary: diaryStore, expenses: entries, currency: currentCurrency,
+                photos: photoStore, voices: voiceStore, videos: videosForBackup, songs: songsForBackup, savedAt: savedAtValue
+              });
+              fetch('https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=media', {
+                method: 'PATCH',
+                headers: { Authorization: 'Bearer ' + driveAccessToken, 'Content-Type': 'application/json' },
+                body: payload
+              }).then(function (r) {
+                if (r.ok) {
+                  try {
+                    localStorage.setItem('my-diary-last-backup', savedAtValue);
+                    localStorage.setItem(lastKnownSavedAtKey, savedAtValue);
+                  } catch (e) {}
+                  renderDrivePanel();
+                } else { renderDrivePanel('Backup did not go through, will try again soon.'); }
+              }).catch(function () { renderDrivePanel('Backup did not go through, will try again soon.'); });
             }).catch(function () { renderDrivePanel('Backup did not go through, will try again soon.'); });
-          }).catch(function () { renderDrivePanel('Backup did not go through, will try again soon.'); });
+          });
         });
       });
     });
@@ -1415,17 +1536,27 @@
             savePhotos();
             saveVoices();
             var incomingVideos = data.videos || [];
+            var incomingSongs = data.songs || [];
             clearAllVideos(function () {
-              Promise.all(incomingVideos.map(function (v) {
-                return dataURLToBlob(v.dataUrl).then(function (blob) {
-                  return putVideoRecordAsPromise({ id: v.id, date: v.date, blob: blob, mime: v.mime || blob.type, createdAt: v.createdAt });
+              clearAllSongs(function () {
+                Promise.all([
+                  Promise.all(incomingVideos.map(function (v) {
+                    return dataURLToBlob(v.dataUrl).then(function (blob) {
+                      return putVideoRecordAsPromise({ id: v.id, date: v.date, blob: blob, mime: v.mime || blob.type, createdAt: v.createdAt });
+                    });
+                  })),
+                  Promise.all(incomingSongs.map(function (s) {
+                    return dataURLToBlob(s.dataUrl).then(function (blob) {
+                      return putSongRecordAsPromise({ id: s.id, date: s.date, blob: blob, mime: s.mime || blob.type, name: s.name, createdAt: s.createdAt });
+                    });
+                  }))
+                ]).then(function () {
+                  switchToDate(currentDate);
+                  renderTally(); refreshNameList();
+                  try { if (data.savedAt) localStorage.setItem(lastKnownSavedAtKey, data.savedAt); } catch (e) {}
+                  hideSyncBanner();
+                  flashStatus('Restored from Google Drive');
                 });
-              })).then(function () {
-                switchToDate(currentDate);
-                renderTally(); refreshNameList();
-                try { if (data.savedAt) localStorage.setItem(lastKnownSavedAtKey, data.savedAt); } catch (e) {}
-                hideSyncBanner();
-                flashStatus('Restored from Google Drive');
               });
             });
           } else {
