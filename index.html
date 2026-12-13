@@ -341,6 +341,9 @@
   <div class="quiet-link" id="toggleBalances">See who owes what</div>
   <div class="panel" id="balancesPanel"></div>
 
+  <div class="quiet-link" id="toggleUpcoming">🔔 See upcoming Special Days</div>
+  <div class="panel" id="upcomingPanel"></div>
+
   <div class="quiet-link" id="toggleDrive">Google Drive backup</div>
   <div class="panel" id="drivePanel"></div>
 
@@ -1080,17 +1083,19 @@
     if (type === 'Anniversary') return '💍';
     return '📌';
   }
-  function labelForSpecialDay(item, yearNow) {
+  function labelForSpecialDay(item, yearNow, when) {
     var icon = iconForSpecialDay(item.type);
     var text = item.name;
+    var whenPhrase = when || 'today';
     if (item.type === 'Birthday') {
-      text += "'s birthday today";
+      text += "'s birthday " + whenPhrase;
       if (item.year) text += ' (turns ' + (yearNow - item.year) + ')';
     } else if (item.type === 'Anniversary') {
-      text += "'s anniversary today";
+      text += "'s anniversary " + whenPhrase;
       if (item.year) text += ' (' + (yearNow - item.year) + ' years)';
     } else {
       text += item.note ? (' — ' + item.note) : '';
+      if (whenPhrase !== 'today') text += ', ' + whenPhrase;
     }
     return icon + ' ' + text;
   }
@@ -1137,6 +1142,45 @@
     reader.readAsText(file);
   });
   renderSpecialDays(currentDate);
+
+  // Looks ahead (not just at today) so birthdays and anniversaries coming up can be planned for in advance.
+  function nextOccurrence(monthDay, fromDate) {
+    var mm = parseInt(monthDay.slice(0, 2), 10) - 1;
+    var dd = parseInt(monthDay.slice(3, 5), 10);
+    var y = fromDate.getFullYear();
+    var cand = new Date(y, mm, dd);
+    cand.setHours(0, 0, 0, 0);
+    var from = new Date(fromDate); from.setHours(0, 0, 0, 0);
+    if (cand < from) cand = new Date(y + 1, mm, dd);
+    return cand;
+  }
+  function renderUpcomingPanel() {
+    var panel = document.getElementById('upcomingPanel');
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var horizonDays = 30;
+    var rows = specialDays.map(function (it) {
+      var next = nextOccurrence(it.monthDay, today);
+      var daysAway = Math.round((next - today) / 86400000);
+      var yearOfOccurrence = next.getFullYear();
+      return { it: it, next: next, daysAway: daysAway, yearOfOccurrence: yearOfOccurrence };
+    }).filter(function (r) {
+      return r.daysAway <= horizonDays && specialDaysDone[r.it.id] !== r.yearOfOccurrence;
+    }).sort(function (a, b) { return a.daysAway - b.daysAway; });
+    if (!rows.length) {
+      panel.innerHTML = '<div class="note" style="margin-top:0">Nothing in the next ' + horizonDays + ' days. Import a Special Days list above the Photo button if you have not already.</div>';
+      return;
+    }
+    panel.innerHTML = rows.map(function (r) {
+      var when = r.daysAway === 0 ? 'today' : (r.daysAway === 1 ? 'tomorrow' : ('in ' + r.daysAway + ' days'));
+      var dateLabel = months[r.next.getMonth()].slice(0, 3) + ' ' + r.next.getDate();
+      return '<div class="special-day-card"><div class="special-day-text">' + labelForSpecialDay(r.it, r.yearOfOccurrence, when) + ' (' + dateLabel + ')</div></div>';
+    }).join('');
+  }
+  document.getElementById('toggleUpcoming').addEventListener('click', function () {
+    var panel = document.getElementById('upcomingPanel');
+    panel.classList.toggle('show');
+    if (panel.classList.contains('show')) renderUpcomingPanel();
+  });
 
   // ---- voice notes (kept per day, backed up to Drive like photos) ----
   var voiceKey = 'my-diary-tryout-voices-v1';
