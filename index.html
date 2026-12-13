@@ -344,6 +344,9 @@
   <div class="quiet-link" id="toggleUpcoming">🔔 See upcoming Special Days</div>
   <div class="panel" id="upcomingPanel"></div>
 
+  <div class="quiet-link" id="togglePast">📅 See past 30 days' Special Days</div>
+  <div class="panel" id="pastPanel"></div>
+
   <div class="quiet-link" id="toggleDrive">Google Drive backup</div>
   <div class="panel" id="drivePanel"></div>
 
@@ -1180,6 +1183,46 @@
     var panel = document.getElementById('upcomingPanel');
     panel.classList.toggle('show');
     if (panel.classList.contains('show')) renderUpcomingPanel();
+  });
+
+  // Looks back over the last 30 days, so a birthday or anniversary that passed quietly
+  // (no diary entry written that day, or already marked Done) is still easy to find.
+  function previousOccurrence(monthDay, fromDate) {
+    var mm = parseInt(monthDay.slice(0, 2), 10) - 1;
+    var dd = parseInt(monthDay.slice(3, 5), 10);
+    var y = fromDate.getFullYear();
+    var cand = new Date(y, mm, dd);
+    cand.setHours(0, 0, 0, 0);
+    var from = new Date(fromDate); from.setHours(0, 0, 0, 0);
+    if (cand > from) cand = new Date(y - 1, mm, dd);
+    return cand;
+  }
+  function renderPastPanel() {
+    var panel = document.getElementById('pastPanel');
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var horizonDays = 30;
+    var rows = specialDays.map(function (it) {
+      var prev = previousOccurrence(it.monthDay, today);
+      var daysAgo = Math.round((today - prev) / 86400000);
+      var yearOfOccurrence = prev.getFullYear();
+      return { it: it, prev: prev, daysAgo: daysAgo, yearOfOccurrence: yearOfOccurrence };
+    }).filter(function (r) {
+      return r.daysAgo >= 1 && r.daysAgo <= horizonDays;
+    }).sort(function (a, b) { return a.daysAgo - b.daysAgo; });
+    if (!rows.length) {
+      panel.innerHTML = '<div class="note" style="margin-top:0">Nothing in the last ' + horizonDays + ' days. Import a Special Days list above the Photo button if you have not already.</div>';
+      return;
+    }
+    panel.innerHTML = rows.map(function (r) {
+      var when = r.daysAgo === 1 ? 'yesterday' : (r.daysAgo + ' days ago');
+      var dateLabel = months[r.prev.getMonth()].slice(0, 3) + ' ' + r.prev.getDate();
+      return '<div class="special-day-card"><div class="special-day-text">' + labelForSpecialDay(r.it, r.yearOfOccurrence, when) + ' (' + dateLabel + ')</div></div>';
+    }).join('');
+  }
+  document.getElementById('togglePast').addEventListener('click', function () {
+    var panel = document.getElementById('pastPanel');
+    panel.classList.toggle('show');
+    if (panel.classList.contains('show')) renderPastPanel();
   });
 
   // ---- voice notes (kept per day, backed up to Drive like photos) ----
