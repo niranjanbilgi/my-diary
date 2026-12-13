@@ -297,6 +297,9 @@
   <div class="video-gallery" id="videoGallery"></div>
   <div class="voice-gallery" id="voiceGallery"></div>
   <div class="quiet-link" id="attachAudioLink" style="font-size:13px; margin-top:6px;">🎵 Attach a song or audio file</div>
+  <input type="file" id="docFileInput" style="display:none;">
+  <div class="quiet-link" id="attachDocLink" style="font-size:13px; margin-top:6px;">📎 Attach a document (PDF, Word, image and more)</div>
+  <div class="voice-gallery" id="docGallery"></div>
 
   <div class="tally-line" id="tallyLine">Today's spends: <b>—</b></div>
 
@@ -325,7 +328,7 @@
   <div class="quiet-link" id="toggleDrive">Google Drive backup</div>
   <div class="panel" id="drivePanel"></div>
 
-  <div class="note">Writing, autosave, the expense detection, search, a calendar view, sharing a day's entry, back-dating, photos, videos, voice notes, attached songs and the PIN lock all work here. Photos, voice notes, videos and attached songs are all backed up to Google Drive, so they carry across phones and laptops. Each time the app opens, it quietly checks whether there's something newer from another device and shows a banner to bring it in, nothing is ever replaced without a tap. Switch currency above any time; past entries always keep the currency they were logged in.</div>
+  <div class="note">Writing, autosave, the expense detection, search, a calendar view, sharing a day's entry, back-dating, photos, videos, voice notes, attached songs, attached documents and the PIN lock all work here. Photos, voice notes, videos, songs and documents are all backed up to Google Drive, so they carry across phones and laptops. Each time the app opens, it quietly checks whether there's something newer from another device and shows a banner to bring it in, nothing is ever replaced without a tap. Switch currency above any time; past entries always keep the currency they were logged in.</div>
 </div>
 <div class="photo-overlay" id="photoOverlay"><img id="photoOverlayImg" src="" style="display:none;"><video id="photoOverlayVideo" controls playsinline style="display:none;"></video></div>
 
@@ -538,6 +541,7 @@
     if (typeof renderPhotos === 'function') renderPhotos();
     if (typeof renderVideos === 'function') renderVideos();
     if (typeof renderVoices === 'function') renderVoices();
+    if (typeof renderDocuments === 'function') renderDocuments();
     if (typeof renderCalendar === 'function' && document.getElementById('calendarPanel').classList.contains('show')) renderCalendar();
   }
   document.getElementById('backdateLink').addEventListener('click', function () {
@@ -887,6 +891,117 @@
       scheduleDriveBackup();
     }
   });
+
+  // ---- attached documents, e.g. PDF, Word or any other file (kept per day, backed up to Drive like photos, videos and songs) ----
+  var docDB = null;
+  function openDocDB(cb) {
+    if (docDB) { cb(docDB); return; }
+    if (!window.indexedDB) { cb(null); return; }
+    var req = indexedDB.open('vishus-diary-documents', 1);
+    req.onupgradeneeded = function (e) {
+      var db = e.target.result;
+      if (!db.objectStoreNames.contains('documents')) {
+        var store = db.createObjectStore('documents', { keyPath: 'id' });
+        store.createIndex('date', 'date', { unique: false });
+      }
+    };
+    req.onsuccess = function (e) { docDB = e.target.result; cb(docDB); };
+    req.onerror = function () { cb(null); };
+  }
+  function addDocument(file, date, cb) {
+    openDocDB(function (db) {
+      if (!db) { cb(false); return; }
+      var id = Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+      var tx = db.transaction('documents', 'readwrite');
+      tx.objectStore('documents').put({ id: id, date: date, blob: file, mime: file.type, name: file.name, size: file.size, createdAt: new Date().toISOString() });
+      tx.oncomplete = function () { cb(true); };
+      tx.onerror = function () { cb(false); };
+    });
+  }
+  function getDocumentsForDate(date, cb) {
+    openDocDB(function (db) {
+      if (!db) { cb([]); return; }
+      var tx = db.transaction('documents', 'readonly');
+      var idx = tx.objectStore('documents').index('date');
+      var req = idx.getAll(IDBKeyRange.only(date));
+      req.onsuccess = function () { cb(req.result || []); };
+      req.onerror = function () { cb([]); };
+    });
+  }
+  function deleteDocument(id, cb) {
+    openDocDB(function (db) {
+      if (!db) { cb(false); return; }
+      var tx = db.transaction('documents', 'readwrite');
+      tx.objectStore('documents')['delete'](id);
+      tx.oncomplete = function () { cb(true); };
+      tx.onerror = function () { cb(false); };
+    });
+  }
+  function getAllDocuments(cb) {
+    openDocDB(function (db) {
+      if (!db) { cb([]); return; }
+      var tx = db.transaction('documents', 'readonly');
+      var req = tx.objectStore('documents').getAll();
+      req.onsuccess = function () { cb(req.result || []); };
+      req.onerror = function () { cb([]); };
+    });
+  }
+  function putDocumentRecord(record, cb) {
+    openDocDB(function (db) {
+      if (!db) { cb(false); return; }
+      var tx = db.transaction('documents', 'readwrite');
+      tx.objectStore('documents').put(record);
+      tx.oncomplete = function () { cb(true); };
+      tx.onerror = function () { cb(false); };
+    });
+  }
+  function clearAllDocuments(cb) {
+    openDocDB(function (db) {
+      if (!db) { cb(); return; }
+      var tx = db.transaction('documents', 'readwrite');
+      tx.objectStore('documents').clear();
+      tx.oncomplete = function () { cb(); };
+      tx.onerror = function () { cb(); };
+    });
+  }
+  function putDocumentRecordAsPromise(record) {
+    return new Promise(function (resolve) { putDocumentRecord(record, function () { resolve(); }); });
+  }
+  function formatFileSize(bytes) {
+    if (!bytes) return '';
+    if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+  function renderDocuments() {
+    var gallery = document.getElementById('docGallery');
+    getDocumentsForDate(currentDate, function (list) {
+      gallery.innerHTML = list.map(function (d) {
+        var url = URL.createObjectURL(d.blob);
+        return '<div class="media-row" data-id="' + d.id + '"><a href="' + url + '" download="' + (d.name || 'document') + '" target="_blank" rel="noopener" style="color:var(--accent); font-weight:600; text-decoration:underline;">📎 ' + (d.name || 'Document') + '</a><span style="color:var(--ink-soft); font-size:12px; margin-left:8px;">' + formatFileSize(d.size) + '</span><div class="media-remove" data-id="' + d.id + '">Remove this document</div></div>';
+      }).join('');
+    });
+  }
+  document.getElementById('attachDocLink').addEventListener('click', function () {
+    document.getElementById('docFileInput').click();
+  });
+  document.getElementById('docFileInput').addEventListener('change', function (ev) {
+    var file = ev.target.files && ev.target.files[0];
+    ev.target.value = '';
+    if (!file) return;
+    flashStatus('Saving document…');
+    addDocument(file, currentDate, function (ok) {
+      if (ok) { flashStatus('Document added'); renderDocuments(); scheduleDriveBackup(); }
+      else { flashStatus('Could not save that document'); }
+    });
+  });
+  document.getElementById('docGallery').addEventListener('click', function (ev) {
+    var rm = ev.target.closest('.media-remove');
+    if (!rm) return;
+    var id = rm.getAttribute('data-id');
+    deleteDocument(id, function () { renderDocuments(); });
+    scheduleDriveBackup();
+  });
+  renderDocuments();
 
   // ---- voice notes (kept per day, backed up to Drive like photos) ----
   var voiceKey = 'my-diary-tryout-voices-v1';
@@ -1470,39 +1585,47 @@
         if (!fileId) { renderDrivePanel('Backup did not go through, will try again soon.'); return; }
         getAllVideos(function (videoRecords) {
           getAllSongs(function (songRecords) {
-            Promise.all([
-              Promise.all(videoRecords.map(function (v) {
-                return blobToDataURL(v.blob).then(function (dataUrl) {
-                  return { id: v.id, date: v.date, mime: v.mime, createdAt: v.createdAt, dataUrl: dataUrl };
+            getAllDocuments(function (docRecords) {
+              Promise.all([
+                Promise.all(videoRecords.map(function (v) {
+                  return blobToDataURL(v.blob).then(function (dataUrl) {
+                    return { id: v.id, date: v.date, mime: v.mime, createdAt: v.createdAt, dataUrl: dataUrl };
+                  });
+                })),
+                Promise.all(songRecords.map(function (s) {
+                  return blobToDataURL(s.blob).then(function (dataUrl) {
+                    return { id: s.id, date: s.date, mime: s.mime, name: s.name, createdAt: s.createdAt, dataUrl: dataUrl };
+                  });
+                })),
+                Promise.all(docRecords.map(function (d) {
+                  return blobToDataURL(d.blob).then(function (dataUrl) {
+                    return { id: d.id, date: d.date, mime: d.mime, name: d.name, size: d.size, createdAt: d.createdAt, dataUrl: dataUrl };
+                  });
+                }))
+              ]).then(function (results) {
+                var videosForBackup = results[0];
+                var songsForBackup = results[1];
+                var docsForBackup = results[2];
+                var savedAtValue = new Date().toISOString();
+                var payload = JSON.stringify({
+                  diary: diaryStore, expenses: entries, currency: currentCurrency,
+                  photos: photoStore, voices: voiceStore, videos: videosForBackup, songs: songsForBackup, documents: docsForBackup, savedAt: savedAtValue
                 });
-              })),
-              Promise.all(songRecords.map(function (s) {
-                return blobToDataURL(s.blob).then(function (dataUrl) {
-                  return { id: s.id, date: s.date, mime: s.mime, name: s.name, createdAt: s.createdAt, dataUrl: dataUrl };
-                });
-              }))
-            ]).then(function (results) {
-              var videosForBackup = results[0];
-              var songsForBackup = results[1];
-              var savedAtValue = new Date().toISOString();
-              var payload = JSON.stringify({
-                diary: diaryStore, expenses: entries, currency: currentCurrency,
-                photos: photoStore, voices: voiceStore, videos: videosForBackup, songs: songsForBackup, savedAt: savedAtValue
-              });
-              fetch('https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=media', {
-                method: 'PATCH',
-                headers: { Authorization: 'Bearer ' + driveAccessToken, 'Content-Type': 'application/json' },
-                body: payload
-              }).then(function (r) {
-                if (r.ok) {
-                  try {
-                    localStorage.setItem('my-diary-last-backup', savedAtValue);
-                    localStorage.setItem(lastKnownSavedAtKey, savedAtValue);
-                  } catch (e) {}
-                  renderDrivePanel();
-                } else { renderDrivePanel('Backup did not go through, will try again soon.'); }
+                fetch('https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=media', {
+                  method: 'PATCH',
+                  headers: { Authorization: 'Bearer ' + driveAccessToken, 'Content-Type': 'application/json' },
+                  body: payload
+                }).then(function (r) {
+                  if (r.ok) {
+                    try {
+                      localStorage.setItem('my-diary-last-backup', savedAtValue);
+                      localStorage.setItem(lastKnownSavedAtKey, savedAtValue);
+                    } catch (e) {}
+                    renderDrivePanel();
+                  } else { renderDrivePanel('Backup did not go through, will try again soon.'); }
+                }).catch(function () { renderDrivePanel('Backup did not go through, will try again soon.'); });
               }).catch(function () { renderDrivePanel('Backup did not go through, will try again soon.'); });
-            }).catch(function () { renderDrivePanel('Backup did not go through, will try again soon.'); });
+            });
           });
         });
       });
@@ -1537,25 +1660,33 @@
             saveVoices();
             var incomingVideos = data.videos || [];
             var incomingSongs = data.songs || [];
+            var incomingDocs = data.documents || [];
             clearAllVideos(function () {
               clearAllSongs(function () {
-                Promise.all([
-                  Promise.all(incomingVideos.map(function (v) {
-                    return dataURLToBlob(v.dataUrl).then(function (blob) {
-                      return putVideoRecordAsPromise({ id: v.id, date: v.date, blob: blob, mime: v.mime || blob.type, createdAt: v.createdAt });
-                    });
-                  })),
-                  Promise.all(incomingSongs.map(function (s) {
-                    return dataURLToBlob(s.dataUrl).then(function (blob) {
-                      return putSongRecordAsPromise({ id: s.id, date: s.date, blob: blob, mime: s.mime || blob.type, name: s.name, createdAt: s.createdAt });
-                    });
-                  }))
-                ]).then(function () {
-                  switchToDate(currentDate);
-                  renderTally(); refreshNameList();
-                  try { if (data.savedAt) localStorage.setItem(lastKnownSavedAtKey, data.savedAt); } catch (e) {}
-                  hideSyncBanner();
-                  flashStatus('Restored from Google Drive');
+                clearAllDocuments(function () {
+                  Promise.all([
+                    Promise.all(incomingVideos.map(function (v) {
+                      return dataURLToBlob(v.dataUrl).then(function (blob) {
+                        return putVideoRecordAsPromise({ id: v.id, date: v.date, blob: blob, mime: v.mime || blob.type, createdAt: v.createdAt });
+                      });
+                    })),
+                    Promise.all(incomingSongs.map(function (s) {
+                      return dataURLToBlob(s.dataUrl).then(function (blob) {
+                        return putSongRecordAsPromise({ id: s.id, date: s.date, blob: blob, mime: s.mime || blob.type, name: s.name, createdAt: s.createdAt });
+                      });
+                    })),
+                    Promise.all(incomingDocs.map(function (d) {
+                      return dataURLToBlob(d.dataUrl).then(function (blob) {
+                        return putDocumentRecordAsPromise({ id: d.id, date: d.date, blob: blob, mime: d.mime || blob.type, name: d.name, size: d.size, createdAt: d.createdAt });
+                      });
+                    }))
+                  ]).then(function () {
+                    switchToDate(currentDate);
+                    renderTally(); refreshNameList();
+                    try { if (data.savedAt) localStorage.setItem(lastKnownSavedAtKey, data.savedAt); } catch (e) {}
+                    hideSyncBanner();
+                    flashStatus('Restored from Google Drive');
+                  });
                 });
               });
             });
