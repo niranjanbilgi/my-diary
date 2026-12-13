@@ -129,6 +129,17 @@
   }
   .sync-banner-action { display: block; color: var(--accent); font-weight: 600; text-decoration: underline; cursor: pointer; margin-top: 4px; }
 
+  .special-day-card {
+    background: #FBEFE6; border: 1px solid var(--accent); border-radius: 12px;
+    padding: 10px 14px; margin-top: 10px; font-size: 15px; color: var(--ink);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .special-day-text { flex: 1; }
+  .special-day-done {
+    flex: none; background: var(--good); color: #fff; border: none; border-radius: 10px;
+    padding: 7px 12px; font-size: 13px; cursor: pointer;
+  }
+
   .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
   .cal-nav { font-size: 20px; color: var(--accent); padding: 4px 12px; cursor: pointer; border-radius: 8px; }
   .cal-nav:active { background: var(--accent-soft); }
@@ -232,6 +243,8 @@
     <div class="quiet-link" id="shareEntryLink" style="font-size:13px; margin-top:6px;">📤 Share this entry</div>
   </div>
 
+  <div id="specialDaysArea"></div>
+
   <div class="currency-row" id="currencyRow">
     <div class="currency-chip" data-cur="INR">₹ INR</div>
     <div class="currency-chip" data-cur="GBP">£ GBP</div>
@@ -301,6 +314,9 @@
   <div class="quiet-link" id="attachDocLink" style="font-size:13px; margin-top:6px;">📎 Attach a document (PDF, Word, image and more)</div>
   <div class="voice-gallery" id="docGallery"></div>
 
+  <input type="file" id="specialDaysFileInput" accept=".txt" style="display:none;">
+  <div class="quiet-link" id="importSpecialDaysLink" style="font-size:13px; margin-top:6px;">🎂 Import Special Days list (birthdays, anniversaries)</div>
+
   <div class="tally-line" id="tallyLine">Today's spends: <b>—</b></div>
 
   <div class="quiet-link" id="toggleToday">See today's entries</div>
@@ -328,7 +344,7 @@
   <div class="quiet-link" id="toggleDrive">Google Drive backup</div>
   <div class="panel" id="drivePanel"></div>
 
-  <div class="note">Writing, autosave, the expense detection, search, a calendar view, sharing a day's entry, back-dating, photos, videos, voice notes, attached songs, attached documents and the PIN lock all work here. Photos, voice notes, videos, songs and documents are all backed up to Google Drive, so they carry across phones and laptops. Each time the app opens, it quietly checks whether there's something newer from another device and shows a banner to bring it in, nothing is ever replaced without a tap. Switch currency above any time; past entries always keep the currency they were logged in.</div>
+  <div class="note">Writing, autosave, the expense detection, search, a calendar view, sharing a day's entry, back-dating, photos, videos, voice notes, attached songs, attached documents, Special Days reminders and the PIN lock all work here. Photos, voice notes, videos, songs, documents and Special Days are all backed up to Google Drive, so they carry across phones and laptops. Each time the app opens, it quietly checks whether there's something newer from another device and shows a banner to bring it in, nothing is ever replaced without a tap. Switch currency above any time; past entries always keep the currency they were logged in.</div>
 </div>
 <div class="photo-overlay" id="photoOverlay"><img id="photoOverlayImg" src="" style="display:none;"><video id="photoOverlayVideo" controls playsinline style="display:none;"></video></div>
 
@@ -542,6 +558,7 @@
     if (typeof renderVideos === 'function') renderVideos();
     if (typeof renderVoices === 'function') renderVoices();
     if (typeof renderDocuments === 'function') renderDocuments();
+    if (typeof renderSpecialDays === 'function') renderSpecialDays(currentDate);
     if (typeof renderCalendar === 'function' && document.getElementById('calendarPanel').classList.contains('show')) renderCalendar();
   }
   document.getElementById('backdateLink').addEventListener('click', function () {
@@ -1002,6 +1019,124 @@
     scheduleDriveBackup();
   });
   renderDocuments();
+
+  // ---- Special Days (birthdays, anniversaries, custom reminders imported from a list) ----
+  var specialDaysKey = 'my-diary-special-days';
+  var specialDaysDoneKey = 'my-diary-special-days-done';
+  var specialDays = [];
+  var specialDaysDone = {};
+  try { specialDays = JSON.parse(localStorage.getItem(specialDaysKey) || '[]'); } catch (e) { specialDays = []; }
+  try { specialDaysDone = JSON.parse(localStorage.getItem(specialDaysDoneKey) || '{}'); } catch (e) { specialDaysDone = {}; }
+
+  function saveSpecialDays() {
+    try { localStorage.setItem(specialDaysKey, JSON.stringify(specialDays)); } catch (e) {}
+  }
+  function saveSpecialDaysDone() {
+    try { localStorage.setItem(specialDaysDoneKey, JSON.stringify(specialDaysDone)); } catch (e) {}
+  }
+  function specialDayId(monthDay, name, type, note) {
+    var raw = monthDay + '|' + name + '|' + type + '|' + note;
+    var hash = 0;
+    for (var i = 0; i < raw.length; i++) { hash = ((hash << 5) - hash + raw.charCodeAt(i)) | 0; }
+    return 'sd' + hash;
+  }
+  // Parses the plain-text export from the "Birthdays: Reminder & calendar" app (delight.im),
+  // one entry per line, shaped like: ❙YYYY-MM-DD❙Name❙Type❙Note❚
+  function parseSpecialDaysText(text) {
+    var lines = text.split(/\r?\n/);
+    var out = [];
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (!line) continue;
+      if (line.charAt(line.length - 1) === '❚') line = line.slice(0, -1);
+      var parts = line.split('❙');
+      if (parts.length < 4) continue;
+      var dateStr = parts[1], name = (parts[2] || '').trim(), type = (parts[3] || '').trim(), note = (parts[4] || '').trim();
+      if (!dateStr || !name) continue;
+      var m = dateStr.match(/^(\d{1,4})-(\d{2})-(\d{2})$/);
+      if (!m) continue;
+      var year = parseInt(m[1], 10);
+      var monthDay = m[2] + '-' + m[3];
+      if (note === 'null' || note === 'undefined') note = '';
+      var id = specialDayId(monthDay, name, type, note);
+      out.push({ id: id, monthDay: monthDay, year: (year > 1901 ? year : null), name: name, type: type || 'Custom', note: note });
+    }
+    return out;
+  }
+  function mergeSpecialDays(newItems) {
+    var byId = {};
+    specialDays.forEach(function (it) { byId[it.id] = it; });
+    var added = 0;
+    newItems.forEach(function (it) {
+      if (!byId[it.id]) added++;
+      byId[it.id] = it;
+    });
+    specialDays = Object.keys(byId).map(function (k) { return byId[k]; });
+    saveSpecialDays();
+    return added;
+  }
+  function iconForSpecialDay(type) {
+    if (type === 'Birthday') return '🎂';
+    if (type === 'Anniversary') return '💍';
+    return '📌';
+  }
+  function labelForSpecialDay(item, yearNow) {
+    var icon = iconForSpecialDay(item.type);
+    var text = item.name;
+    if (item.type === 'Birthday') {
+      text += "'s birthday today";
+      if (item.year) text += ' (turns ' + (yearNow - item.year) + ')';
+    } else if (item.type === 'Anniversary') {
+      text += "'s anniversary today";
+      if (item.year) text += ' (' + (yearNow - item.year) + ' years)';
+    } else {
+      text += item.note ? (' — ' + item.note) : '';
+    }
+    return icon + ' ' + text;
+  }
+  function renderSpecialDays(iso) {
+    var area = document.getElementById('specialDaysArea');
+    if (!area) return;
+    var d = new Date(iso + 'T00:00:00');
+    var mm = String(d.getMonth() + 1).padStart(2, '0');
+    var dd = String(d.getDate()).padStart(2, '0');
+    var monthDay = mm + '-' + dd;
+    var yearNow = d.getFullYear();
+    var matches = specialDays.filter(function (it) { return it.monthDay === monthDay; });
+    matches = matches.filter(function (it) { return specialDaysDone[it.id] !== yearNow; });
+    area.innerHTML = matches.map(function (it) {
+      return '<div class="special-day-card" data-id="' + it.id + '"><div class="special-day-text">' + labelForSpecialDay(it, yearNow) + '</div><button class="special-day-done" data-id="' + it.id + '" data-year="' + yearNow + '">Done</button></div>';
+    }).join('');
+  }
+  document.getElementById('specialDaysArea').addEventListener('click', function (ev) {
+    var btn = ev.target.closest('.special-day-done');
+    if (!btn) return;
+    specialDaysDone[btn.getAttribute('data-id')] = parseInt(btn.getAttribute('data-year'), 10);
+    saveSpecialDaysDone();
+    renderSpecialDays(currentDate);
+    scheduleDriveBackup();
+  });
+  document.getElementById('importSpecialDaysLink').addEventListener('click', function () {
+    document.getElementById('specialDaysFileInput').click();
+  });
+  document.getElementById('specialDaysFileInput').addEventListener('change', function (ev) {
+    var file = ev.target.files && ev.target.files[0];
+    ev.target.value = '';
+    if (!file) return;
+    flashStatus('Reading the Special Days list…');
+    var reader = new FileReader();
+    reader.onload = function () {
+      var parsed = parseSpecialDaysText(String(reader.result || ''));
+      if (!parsed.length) { flashStatus('Could not find any entries in that file'); return; }
+      var added = mergeSpecialDays(parsed);
+      renderSpecialDays(currentDate);
+      flashStatus('Imported ' + parsed.length + ' entries (' + added + ' new)');
+      scheduleDriveBackup();
+    };
+    reader.onerror = function () { flashStatus('Could not read that file'); };
+    reader.readAsText(file);
+  });
+  renderSpecialDays(currentDate);
 
   // ---- voice notes (kept per day, backed up to Drive like photos) ----
   var voiceKey = 'my-diary-tryout-voices-v1';
@@ -1609,7 +1744,8 @@
                 var savedAtValue = new Date().toISOString();
                 var payload = JSON.stringify({
                   diary: diaryStore, expenses: entries, currency: currentCurrency,
-                  photos: photoStore, voices: voiceStore, videos: videosForBackup, songs: songsForBackup, documents: docsForBackup, savedAt: savedAtValue
+                  photos: photoStore, voices: voiceStore, videos: videosForBackup, songs: songsForBackup, documents: docsForBackup,
+                  specialDays: specialDays, specialDaysDone: specialDaysDone, savedAt: savedAtValue
                 });
                 fetch('https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=media', {
                   method: 'PATCH',
@@ -1653,6 +1789,10 @@
             entries = data.expenses || [];
             photoStore = data.photos || {};
             voiceStore = data.voices || {};
+            specialDays = data.specialDays || [];
+            specialDaysDone = data.specialDaysDone || {};
+            saveSpecialDays();
+            saveSpecialDaysDone();
             if (data.currency) setCurrency(data.currency);
             try { localStorage.setItem(diaryKey, JSON.stringify(diaryStore)); } catch (e) {}
             saveEntries();
