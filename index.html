@@ -271,7 +271,7 @@
   <div class="detect-card" id="detectCard">
     <div class="detect-title">Looks like an amount, log it?</div>
     <div class="detect-row">
-      <input type="number" id="dAmount" placeholder="Amount" inputmode="decimal">
+      <input type="text" id="dAmount" placeholder="Amount (e.g. 2.50+1.80)">
       <select id="dCurrency">
         <option value="INR">₹ INR</option>
         <option value="GBP">£ GBP</option>
@@ -1472,12 +1472,38 @@
 
   // ---- detection ----
   var detectCard = document.getElementById('detectCard');
+  document.getElementById('dAmount').addEventListener('blur', function () {
+    var box = this;
+    var raw = box.value.trim();
+    if (!raw || /^\d+(\.\d+)?$/.test(raw)) return; // already a plain number, nothing to work out
+    var result = evalAmountExpression(raw);
+    if (!isNaN(result)) {
+      box.value = (Math.round(result * 100) / 100).toString();
+      flashStatus('Worked out: ' + box.value);
+    }
+  });
   var amountPattern = /₹\s?\d+(\.\d+)?|£\s?\d+(\.\d+)?|\b\d+(\.\d+)?\s?(rs\.?|rupees?|gbp|pounds?|quid)\b/gi;
 
   function guessCurrency(raw) {
     if (/₹|rs\.?|rupees?/i.test(raw)) return 'INR';
     if (/£|gbp|pounds?|quid/i.test(raw)) return 'GBP';
     return currentCurrency;
+  }
+
+  // Lets an amount box take a small sum like "2.50+1.80" or "20*3" and work it out on its own,
+  // so she never has to reach for a separate calculator before typing a total in.
+  function evalAmountExpression(raw) {
+    var s = (raw || '').trim();
+    if (!s) return NaN;
+    var plain = parseFloat(s);
+    if (String(plain) === s || /^\d+(\.\d+)?$/.test(s)) return plain;
+    if (!/^[0-9+\-*/().\s]+$/.test(s)) return NaN;
+    try {
+      var result = Function('"use strict"; return (' + s + ')')();
+      return (typeof result === 'number' && isFinite(result)) ? result : NaN;
+    } catch (e) {
+      return NaN;
+    }
   }
 
   function checkForExpense(newText) {
@@ -1565,11 +1591,11 @@
   });
 
   document.getElementById('addDetectedBtn').addEventListener('click', function () {
-    var amount = parseFloat(document.getElementById('dAmount').value);
+    var amount = evalAmountExpression(document.getElementById('dAmount').value);
     var currency = document.getElementById('dCurrency').value;
     var item = document.getElementById('dItem').value.trim();
     var forPerson = document.getElementById('dFor').value.trim();
-    if (!amount || amount <= 0) { flashStatus('Please check the amount'); return; }
+    if (!amount || isNaN(amount) || amount <= 0) { flashStatus('Please check the amount'); return; }
     entries.unshift({
       id: Date.now(), amount: amount, currency: currency,
       item: item || (currentKind === 'repaid' ? 'Repayment' : 'Expense'),
@@ -1790,7 +1816,7 @@
       });
       var summary = lineParts.length ? lineParts.join(', ') : "You're even";
       html += '<div class="balance-row"><div class="name">' + name + '</div><div class="amt">' + summary + '</div></div>';
-      html += '<div class="repay-inline"><input type="number" placeholder="Amount repaid" id="repayAmt-' + name + '">' +
+      html += '<div class="repay-inline"><input type="text" placeholder="Amount repaid (e.g. 2.50+1.80)" id="repayAmt-' + name + '">' +
         '<select id="repayCur-' + name + '"><option value="INR">₹</option><option value="GBP">£</option></select>' +
         '<button data-name="' + name + '">Mark repaid</button></div>';
     });
@@ -1801,9 +1827,9 @@
     panel.querySelectorAll('button[data-name]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var name = btn.getAttribute('data-name');
-        var amt = parseFloat(document.getElementById('repayAmt-' + name).value);
+        var amt = evalAmountExpression(document.getElementById('repayAmt-' + name).value);
         var cur = document.getElementById('repayCur-' + name).value;
-        if (!amt || amt <= 0) return;
+        if (!amt || isNaN(amt) || amt <= 0) return;
         entries.unshift({ id: Date.now(), amount: amt, currency: cur, item: 'Repayment', category: '', forPerson: name, kind: 'repaid', date: todayISO, dateLabel: months[now.getMonth()].slice(0,3) + ' ' + now.getDate() });
         saveEntries();
         flashStatus('Saved safely');
