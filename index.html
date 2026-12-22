@@ -1511,6 +1511,12 @@
     return currentCurrency;
   }
 
+  // Whichever currency tab is selected up top is what gets noticed at all: an amount
+  // written in the other currency stays quietly out of the way until she switches to it.
+  function matchesSelectedCurrency(raw) {
+    return guessCurrency(raw) === currentCurrency;
+  }
+
   // Lets an amount box take a small sum like "2.50+1.80" or "20*3" and work it out on its own,
   // so she never has to reach for a separate calculator before typing a total in.
   function evalAmountExpression(raw) {
@@ -1566,6 +1572,8 @@
     var diff = newText.indexOf(savedText) === 0 ? newText.slice(savedText.length) : newText;
     var matches = diff.match(amountPattern);
     if (!matches) return;
+    matches = matches.filter(matchesSelectedCurrency);
+    if (!matches.length) return;
     if (detectCard.classList.contains('show')) {
       // A card from an earlier amount is still up. Don't lose this new one, just
       // add it behind whatever's already waiting, so it gets its own turn too.
@@ -1581,8 +1589,8 @@
   document.getElementById('scanAmountsLink').addEventListener('click', function () {
     if (detectCard.classList.contains('show')) { flashStatus('Finish the one showing first'); return; }
     var text = diaryStore[currentDate] || '';
-    var matches = text.match(amountPattern);
-    if (!matches) { flashStatus('No amounts found in this entry'); return; }
+    var matches = (text.match(amountPattern) || []).filter(matchesSelectedCurrency);
+    if (!matches.length) { flashStatus('No ' + currentCurrency + ' amounts found in this entry'); return; }
     detectQueue = matches.slice();
     advanceDetectQueue();
   });
