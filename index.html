@@ -297,6 +297,7 @@
       <div class="chip selected" data-cat="Household/Groceries">Household/Groceries</div>
       <div class="chip" data-cat="Health/Medicines">Health/Medicines</div>
       <div class="chip" data-cat="Travel/Outings">Travel/Outings</div>
+      <div class="chip" data-cat="Investment/Savings">Investment/Savings</div>
       <div class="chip" data-cat="Other">Other</div>
     </div>
     <div class="detect-row">
@@ -1544,10 +1545,15 @@
     detectCard.classList.remove('show');
   }
   function checkForExpense(newText) {
-    if (detectCard.classList.contains('show')) return;
     var diff = newText.indexOf(savedText) === 0 ? newText.slice(savedText.length) : newText;
     var matches = diff.match(amountPattern);
     if (!matches) return;
+    if (detectCard.classList.contains('show')) {
+      // A card from an earlier amount is still up. Don't lose this new one, just
+      // add it behind whatever's already waiting, so it gets its own turn too.
+      detectQueue = detectQueue.concat(matches);
+      return;
+    }
     detectQueue = matches.slice();
     advanceDetectQueue();
   }
