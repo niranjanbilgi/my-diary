@@ -284,7 +284,9 @@
     </div>
     <div class="chip-row">
       <div class="chip selected" data-kind="spent" id="chipSpent">I spent this</div>
+      <div class="chip" data-kind="theySpent" id="chipTheySpent">Someone paid this for me</div>
       <div class="chip" data-kind="repaid" id="chipRepaid">Paid back to me</div>
+      <div class="chip" data-kind="iPaid" id="chipIPaid">I paid them back</div>
     </div>
     <div class="chip-row detect-cats show" id="detectCats">
       <div class="chip selected" data-cat="Household/Groceries">Household/Groceries</div>
@@ -662,8 +664,8 @@
       body += '\n\nExpenses:';
       dayExpenses.forEach(function (e) {
         var sym = symbols[e.currency] || '';
-        var sign = e.kind === 'repaid' ? '− ' : '';
-        var who = e.forPerson ? (' (' + (e.kind === 'repaid' ? 'from ' : 'for ') + e.forPerson + ')') : '';
+        var sign = (e.kind === 'repaid' || e.kind === 'iPaid') ? '− ' : '';
+        var who = e.forPerson ? (' (' + entryPreposition(e.kind) + ' ' + e.forPerson + ')') : '';
         body += '\n' + sign + sym + e.amount.toFixed(0) + ' — ' + (e.item || 'Expense') + who;
       });
     }
@@ -1606,11 +1608,17 @@
   function setKind(kind) {
     currentKind = kind;
     document.getElementById('chipSpent').classList.toggle('selected', kind === 'spent');
+    document.getElementById('chipTheySpent').classList.toggle('selected', kind === 'theySpent');
     document.getElementById('chipRepaid').classList.toggle('selected', kind === 'repaid');
-    document.getElementById('detectCats').classList.toggle('show', kind === 'spent');
+    document.getElementById('chipIPaid').classList.toggle('selected', kind === 'iPaid');
+    // an amount still needs a category whenever it's a real expense, whether she paid it
+    // herself or someone covered it for her; a repayment either way needs no category
+    document.getElementById('detectCats').classList.toggle('show', kind === 'spent' || kind === 'theySpent');
   }
   document.getElementById('chipSpent').addEventListener('click', function () { setKind('spent'); });
+  document.getElementById('chipTheySpent').addEventListener('click', function () { setKind('theySpent'); });
   document.getElementById('chipRepaid').addEventListener('click', function () { setKind('repaid'); });
+  document.getElementById('chipIPaid').addEventListener('click', function () { setKind('iPaid'); });
   document.querySelectorAll('#detectCats .chip').forEach(function (chip) {
     chip.addEventListener('click', function () {
       document.querySelectorAll('#detectCats .chip').forEach(function (c) { c.classList.remove('selected'); });
@@ -1629,10 +1637,12 @@
     var item = document.getElementById('dItem').value.trim();
     var forPerson = document.getElementById('dFor').value.trim();
     if (!amount || isNaN(amount) || amount <= 0) { flashStatus('Please check the amount'); return; }
+    var isRepaymentKind = (currentKind === 'repaid' || currentKind === 'iPaid');
     entries.unshift({
       id: Date.now(), amount: amount, currency: currency,
-      item: item || (currentKind === 'repaid' ? 'Repayment' : 'Expense'),
-      category: currentKind === 'spent' ? currentCat : '', forPerson: forPerson, kind: currentKind,
+      item: item || (isRepaymentKind ? 'Repayment' : 'Expense'),
+      category: (currentKind === 'spent' || currentKind === 'theySpent') ? currentCat : '',
+      forPerson: forPerson, kind: currentKind,
       date: currentDate, dateLabel: dateLabel(currentDate)
     });
     saveEntries();
@@ -1751,7 +1761,10 @@
   function groupSpendByCurrency(list) {
     var totals = {};
     list.forEach(function (e) {
-      if (e.kind !== 'spent') return;
+      // both of these are real money spent that day, on something, whether it came out
+      // of her own pocket or someone covered it for her; only settling up later is not
+      // new spending, so repayments either way are left out of this total
+      if (e.kind !== 'spent' && e.kind !== 'theySpent') return;
       totals[e.currency] = (totals[e.currency] || 0) + e.amount;
     });
     return totals;
@@ -1771,13 +1784,23 @@
       (list.length ? ' (' + list.length + ' ' + (list.length === 1 ? 'entry' : 'entries') + ')' : '');
   }
 
+  // What word reads naturally before the person's name, for each kind of entry.
+  function entryPreposition(kind) {
+    if (kind === 'spent') return 'for';
+    if (kind === 'theySpent') return 'from';
+    if (kind === 'repaid') return 'from';
+    if (kind === 'iPaid') return 'to';
+    return 'for';
+  }
+
   function entryRowHtml(e) {
     var sym = symbols[e.currency] || symbols[currentCurrency];
-    var tag = e.forPerson ? (' · ' + (e.kind === 'repaid' ? 'from ' : 'for ') + e.forPerson) : '';
+    var isSettlement = (e.kind === 'repaid' || e.kind === 'iPaid');
+    var tag = e.forPerson ? (' · ' + entryPreposition(e.kind) + ' ' + e.forPerson) : '';
     var catTag = e.category ? (e.category + tag) : (tag ? tag.replace(' · ', '') : 'Personal');
-    var sign = e.kind === 'repaid' ? '− ' : '';
-    var cls = e.kind === 'repaid' ? 'amt good' : 'amt';
-    return '<div class="entry-row"><div><div>' + (e.item || (e.kind === 'repaid' ? 'Repayment' : 'Expense')) +
+    var sign = isSettlement ? '− ' : '';
+    var cls = isSettlement ? 'amt good' : 'amt';
+    return '<div class="entry-row"><div><div>' + (e.item || (isSettlement ? 'Repayment' : 'Expense')) +
       '</div><div class="meta">' + catTag + ' · ' + e.dateLabel + '</div></div><div class="' + cls + '">' + sign + sym + e.amount.toFixed(0) + '</div></div>';
   }
 
@@ -1826,7 +1849,12 @@
       if (!map[e.forPerson]) map[e.forPerson] = {};
       var m = map[e.forPerson];
       m[e.currency] = m[e.currency] || 0;
+      // Balance here means "what this person owes you". Paying for them, or paying them
+      // back something you owed, both move it up; them covering something for you, or
+      // them paying you back, both move it down.
       if (e.kind === 'spent') m[e.currency] += e.amount;
+      if (e.kind === 'iPaid') m[e.currency] += e.amount;
+      if (e.kind === 'theySpent') m[e.currency] -= e.amount;
       if (e.kind === 'repaid') m[e.currency] -= e.amount;
     });
     return map;
@@ -1849,9 +1877,9 @@
       });
       var summary = lineParts.length ? lineParts.join(', ') : "You're even";
       html += '<div class="balance-row"><div class="name">' + name + '</div><div class="amt">' + summary + '</div></div>';
-      html += '<div class="repay-inline"><input type="text" placeholder="Amount repaid (e.g. 2.50+1.80)" id="repayAmt-' + name + '">' +
+      html += '<div class="repay-inline"><input type="text" placeholder="Amount settled (e.g. 2.50+1.80)" id="repayAmt-' + name + '">' +
         '<select id="repayCur-' + name + '"><option value="INR">₹</option><option value="GBP">£</option></select>' +
-        '<button data-name="' + name + '">Mark repaid</button></div>';
+        '<button data-name="' + name + '">Settle up</button></div>';
     });
     panel.innerHTML = html;
     names.forEach(function (name) {
@@ -1863,7 +1891,11 @@
         var amt = evalAmountExpression(document.getElementById('repayAmt-' + name).value);
         var cur = document.getElementById('repayCur-' + name).value;
         if (!amt || isNaN(amt) || amt <= 0) return;
-        entries.unshift({ id: Date.now(), amount: amt, currency: cur, item: 'Repayment', category: '', forPerson: name, kind: 'repaid', date: todayISO, dateLabel: months[now.getMonth()].slice(0,3) + ' ' + now.getDate() });
+        // Whether this settling-up is them paying her, or her paying them, depends on
+        // which way the balance currently runs in this currency.
+        var bal = (map[name] && map[name][cur]) || 0;
+        var settleKind = bal < 0 ? 'iPaid' : 'repaid';
+        entries.unshift({ id: Date.now(), amount: amt, currency: cur, item: 'Repayment', category: '', forPerson: name, kind: settleKind, date: todayISO, dateLabel: months[now.getMonth()].slice(0,3) + ' ' + now.getDate() });
         saveEntries();
         flashStatus('Saved safely');
         renderBalances(); renderTally();
