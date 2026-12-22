@@ -170,6 +170,11 @@
   .entry-row .meta { color: var(--ink-soft); font-size: 12px; margin-top: 2px; }
   .entry-row .amt { font-weight: 600; }
   .entry-row .amt.good { color: var(--good); }
+  .entry-del {
+    border: none; background: none; color: var(--ink-soft); font-size: 13px; cursor: pointer;
+    padding: 4px 8px; margin-left: 6px; border-radius: 8px;
+  }
+  .entry-del[data-armed="1"] { background: #fdecea; color: #b42318; font-weight: 600; }
 
   .balance-row {
     display: flex; justify-content: space-between; align-items: center; padding: 10px 0;
@@ -1801,13 +1806,53 @@
     var sign = isSettlement ? '− ' : '';
     var cls = isSettlement ? 'amt good' : 'amt';
     return '<div class="entry-row"><div><div>' + (e.item || (isSettlement ? 'Repayment' : 'Expense')) +
-      '</div><div class="meta">' + catTag + ' · ' + e.dateLabel + '</div></div><div class="' + cls + '">' + sign + sym + e.amount.toFixed(0) + '</div></div>';
+      '</div><div class="meta">' + catTag + ' · ' + e.dateLabel + '</div></div>' +
+      '<div style="display:flex; align-items:center;"><div class="' + cls + '">' + sign + sym + e.amount.toFixed(0) + '</div>' +
+      '<button class="entry-del" data-id="' + e.id + '" title="Delete this entry">✕</button></div></div>';
+  }
+
+  // Wires up the little ✕ on every entry inside the given panel. The first tap just
+  // arms it and turns it red for a few seconds, asking to be sure; only a second tap
+  // in that window actually removes the entry, so a stray touch can't delete anything.
+  function wireDeleteButtons(panel, afterDelete) {
+    panel.querySelectorAll('.entry-del').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (btn.getAttribute('data-armed') === '1') {
+          var id = Number(btn.getAttribute('data-id'));
+          var idx = entries.findIndex(function (e) { return e.id === id; });
+          if (idx !== -1) {
+            entries.splice(idx, 1);
+            saveEntries();
+            scheduleDriveBackup();
+            flashStatus('Entry deleted');
+          }
+          if (afterDelete) afterDelete();
+          return;
+        }
+        btn.setAttribute('data-armed', '1');
+        btn.textContent = 'Sure?';
+        btn.title = 'Tap again to delete for good';
+        setTimeout(function () {
+          if (btn.isConnected && btn.getAttribute('data-armed') === '1') {
+            btn.setAttribute('data-armed', '0');
+            btn.textContent = '✕';
+            btn.title = 'Delete this entry';
+          }
+        }, 3000);
+      });
+    });
   }
 
   function renderToday() {
     var list = todayEntries();
     var html = list.length ? list.map(entryRowHtml).join('') : '<div class="note" style="margin-top:0">Nothing logged yet today.</div>';
-    document.getElementById('todayPanel').innerHTML = html;
+    var panel = document.getElementById('todayPanel');
+    panel.innerHTML = html;
+    wireDeleteButtons(panel, function () {
+      renderToday();
+      renderTally();
+      if (document.getElementById('balancesPanel').classList.contains('show')) renderBalances();
+    });
   }
 
   document.getElementById('toggleToday').addEventListener('click', function () {
@@ -1832,7 +1877,14 @@
     }
     html += '<div class="tally-line" style="margin-top:0">Total that day: <b>' + formatTotals(totals) + '</b></div>';
     html += list.length ? list.map(entryRowHtml).join('') : '<div class="note" style="margin-top:8px">Nothing logged that day.</div>';
-    document.getElementById('lookupResults').innerHTML = html;
+    var panel = document.getElementById('lookupResults');
+    panel.innerHTML = html;
+    wireDeleteButtons(panel, function () {
+      renderLookup();
+      renderTally();
+      if (document.getElementById('todayPanel').classList.contains('show')) renderToday();
+      if (document.getElementById('balancesPanel').classList.contains('show')) renderBalances();
+    });
   }
 
   // ---- balances (grouped by currency per name) ----
