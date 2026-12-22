@@ -269,7 +269,7 @@
   <div class="status-line" id="statusLine"></div>
 
   <div class="detect-card" id="detectCard">
-    <div class="detect-title">Looks like an amount, log it?</div>
+    <div class="detect-title" id="detectTitle">Looks like an amount, log it?</div>
     <div class="detect-row">
       <input type="text" id="dAmount" placeholder="Amount (e.g. 2.50+1.80)">
       <select id="dCurrency">
@@ -1506,21 +1506,41 @@
     }
   }
 
-  function checkForExpense(newText) {
-    if (detectCard.classList.contains('show')) return;
-    var diff = newText.indexOf(savedText) === 0 ? newText.slice(savedText.length) : newText;
-    var match = diff.match(amountPattern);
-    if (!match) return;
-    var raw = match[match.length - 1];
+  // When one entry mentions several amounts (a few expenses jotted down together), every one of
+  // them goes in this queue, so none of them get silently skipped, only the box she's already
+  // seen and dealt with moves aside to make room for the next.
+  var detectQueue = [];
+  function populateDetectCardFromRaw(raw) {
     var num = parseFloat(raw.replace(/[^\d.]/g, ''));
-    if (!num) return;
+    if (!num) return false;
     document.getElementById('dAmount').value = num;
     document.getElementById('dCurrency').value = guessCurrency(raw);
     document.getElementById('dItem').value = '';
     document.getElementById('dFor').value = '';
     setKind('spent');
     refreshNameList();
-    detectCard.classList.add('show');
+    return true;
+  }
+  function advanceDetectQueue() {
+    while (detectQueue.length) {
+      var raw = detectQueue.shift();
+      if (populateDetectCardFromRaw(raw)) {
+        document.getElementById('detectTitle').textContent = detectQueue.length
+          ? 'Looks like an amount, log it? (' + detectQueue.length + ' more found)'
+          : 'Looks like an amount, log it?';
+        detectCard.classList.add('show');
+        return;
+      }
+    }
+    detectCard.classList.remove('show');
+  }
+  function checkForExpense(newText) {
+    if (detectCard.classList.contains('show')) return;
+    var diff = newText.indexOf(savedText) === 0 ? newText.slice(savedText.length) : newText;
+    var matches = diff.match(amountPattern);
+    if (!matches) return;
+    detectQueue = matches.slice();
+    advanceDetectQueue();
   }
 
   // ---- importance nudge: a gentle hint only, never automatic, and it never sends her words anywhere, it just looks at the text already on her own phone ----
@@ -1587,7 +1607,7 @@
   });
 
   document.getElementById('dismissBtn').addEventListener('click', function () {
-    detectCard.classList.remove('show');
+    advanceDetectQueue();
   });
 
   document.getElementById('addDetectedBtn').addEventListener('click', function () {
@@ -1603,13 +1623,13 @@
       date: currentDate, dateLabel: dateLabel(currentDate)
     });
     saveEntries();
-    detectCard.classList.remove('show');
     flashStatus('Saved safely');
     refreshNameList();
     renderTally();
     scheduleDriveBackup();
     if (document.getElementById('todayPanel').classList.contains('show')) renderToday();
     if (document.getElementById('balancesPanel').classList.contains('show')) renderBalances();
+    advanceDetectQueue();
   });
 
   // ---- search: across every day she has written, by name or word ----
