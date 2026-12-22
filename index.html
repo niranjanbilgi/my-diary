@@ -1482,7 +1482,7 @@
       flashStatus('Worked out: ' + box.value);
     }
   });
-  var amountPattern = /₹\s?\d+(\.\d+)?|£\s?\d+(\.\d+)?|\b\d+(\.\d+)?\s?(rs\.?|rupees?|gbp|pounds?|quid)\b/gi;
+  var amountPattern = /₹\s?\d+(\.\d+)?|£\s?\d+(\.\d+)?|\b(rs\.?|rupees?|gbp|pounds?|quid)\s?\d+(\.\d+)?\b|\b\d+(\.\d+)?\s?(rs\.?|rupees?|gbp|pounds?|quid)\b/gi;
 
   function guessCurrency(raw) {
     if (/₹|rs\.?|rupees?/i.test(raw)) return 'INR';
