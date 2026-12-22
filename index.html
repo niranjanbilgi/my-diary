@@ -1492,7 +1492,10 @@
       flashStatus('Worked out: ' + box.value);
     }
   });
-  var amountPattern = /₹\s?\d+(\.\d+)?|£\s?\d+(\.\d+)?|\b(rs\.?|rupees?|gbp|pounds?|quid)\s?\d+(\.\d+)?\b|\b\d+(\.\d+)?\s?(rs\.?|rupees?|gbp|pounds?|quid)\b/gi;
+  // A number here may be written plainly (5000) or with the comma grouping she's used to,
+  // Indian-style (19,95,000) or Western-style (1,995,000) alike; both need to match in full,
+  // not just the first few digits before a comma.
+  var amountPattern = /₹\s?\d+(?:,\d{2,3})*(?:\.\d+)?|£\s?\d+(?:,\d{2,3})*(?:\.\d+)?|\b(?:rs\.?|rupees?|gbp|pounds?|quid)\s?\d+(?:,\d{2,3})*(?:\.\d+)?\b|\b\d+(?:,\d{2,3})*(?:\.\d+)?\s?(?:rs\.?|rupees?|gbp|pounds?|quid)\b/gi;
 
   function guessCurrency(raw) {
     if (/₹|rs\.?|rupees?/i.test(raw)) return 'INR';
@@ -1503,7 +1506,9 @@
   // Lets an amount box take a small sum like "2.50+1.80" or "20*3" and work it out on its own,
   // so she never has to reach for a separate calculator before typing a total in.
   function evalAmountExpression(raw) {
-    var s = (raw || '').trim();
+    // Commas are just how she groups big numbers (19,95,000); they never change the value,
+    // so strip them before anything else looks at what was typed.
+    var s = (raw || '').trim().replace(/,/g, '');
     if (!s) return NaN;
     var plain = parseFloat(s);
     if (String(plain) === s || /^\d+(\.\d+)?$/.test(s)) return plain;
