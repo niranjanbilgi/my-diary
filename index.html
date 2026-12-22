@@ -242,6 +242,7 @@
     <div class="quiet-link" id="backToToday" style="display:none; font-size:13px; margin-top:6px;">Back to today</div>
     <div class="quiet-link" id="shareEntryLink" style="font-size:13px; margin-top:6px;">📤 Share this entry</div>
     <div class="quiet-link" id="toggleImportantLink" style="font-size:13px; margin-top:6px;">☆ Mark this day important</div>
+    <input type="text" id="importantNoteInput" placeholder="What's important about today? (optional, Marathi or English)" style="display:none; margin-top:8px; width:100%; max-width:320px; font-size:15px; padding:8px; border:1px solid var(--line); border-radius:10px;">
   </div>
 
   <div id="specialDaysArea"></div>
@@ -548,22 +549,46 @@
   function saveImportantDays() {
     try { localStorage.setItem(importantDaysKey, JSON.stringify(importantDays)); } catch (e) {}
   }
+  function dayIsImportant(iso) {
+    return Object.prototype.hasOwnProperty.call(importantDays, iso);
+  }
   function renderImportantLink() {
     var link = document.getElementById('toggleImportantLink');
-    if (!link) return;
-    link.textContent = importantDays[currentDate] ? '★ Marked as important' : '☆ Mark this day important';
+    var noteInput = document.getElementById('importantNoteInput');
+    if (!link || !noteInput) return;
+    var starred = dayIsImportant(currentDate);
+    link.textContent = starred ? '★ Marked as important' : '☆ Mark this day important';
+    noteInput.style.display = starred ? 'block' : 'none';
+    var raw = importantDays[currentDate];
+    noteInput.value = (starred && typeof raw === 'string') ? raw : '';
   }
   document.getElementById('toggleImportantLink').addEventListener('click', function () {
-    if (importantDays[currentDate]) {
+    if (dayIsImportant(currentDate)) {
       delete importantDays[currentDate];
       flashStatus('Removed from important days');
+      saveImportantDays();
+      renderImportantLink();
+      scheduleDriveBackup();
     } else {
-      importantDays[currentDate] = true;
+      importantDays[currentDate] = '';
       flashStatus('Marked as an important day');
+      saveImportantDays();
+      renderImportantLink();
+      scheduleDriveBackup();
+      document.getElementById('importantNoteInput').focus();
     }
-    saveImportantDays();
-    renderImportantLink();
-    scheduleDriveBackup();
+  });
+  var importantNoteTimer = null;
+  document.getElementById('importantNoteInput').addEventListener('input', function () {
+    var box = this;
+    clearTimeout(importantNoteTimer);
+    importantNoteTimer = setTimeout(function () {
+      if (dayIsImportant(currentDate)) {
+        importantDays[currentDate] = box.value;
+        saveImportantDays();
+        scheduleDriveBackup();
+      }
+    }, 700);
   });
 
   entryBox.addEventListener('input', function () {
@@ -1561,7 +1586,7 @@
   // ---- important days list (every day she's starred, newest first, a quick year in review) ----
   function renderImportantDays() {
     var panel = document.getElementById('importantDaysPanel');
-    var isoList = Object.keys(importantDays).filter(function (iso) { return importantDays[iso]; }).sort().reverse();
+    var isoList = Object.keys(importantDays).sort().reverse();
     if (!isoList.length) {
       panel.innerHTML = '<div class="note" style="margin-top:0">No days starred yet. Open any day and tap "Mark this day important" to add it here.</div>';
       return;
@@ -1574,7 +1599,10 @@
         currentYear = year;
         html += '<div class="meta" style="margin-top:14px; margin-bottom:4px; font-weight:600;">' + year + '</div>';
       }
-      var text = diaryStore[iso] ? escapeHtml(diaryStore[iso]).slice(0, 200) : '<span style="color:var(--ink-soft)">(no entry text written)</span>';
+      var rawNote = importantDays[iso];
+      var text = (typeof rawNote === 'string' && rawNote.trim())
+        ? escapeHtml(rawNote)
+        : '<span style="color:var(--ink-soft)">(no note written)</span>';
       html += '<div class="entry-row" data-iso="' + iso + '" style="display:block; cursor:pointer;"><div class="meta" style="margin-bottom:4px;">⭐ ' + dateLabel(iso) + '</div><div>' + text + '</div></div>';
     });
     panel.innerHTML = html;
