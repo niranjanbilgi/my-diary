@@ -266,6 +266,8 @@
 
   <textarea class="entry-box" id="entryBox" placeholder="Write about your day here… or tap the microphone on your keyboard to speak it. If you mention an amount, like ₹80 or £12, I'll quietly offer to log it."></textarea>
 
+  <div class="quiet-link" id="scanAmountsLink" style="font-size:13px; margin-top:6px;">💰 Find amounts in this entry</div>
+
   <div class="status-line" id="statusLine"></div>
 
   <div class="detect-card" id="detectCard">
@@ -1542,6 +1544,17 @@
     detectQueue = matches.slice();
     advanceDetectQueue();
   }
+  // For an entry that's already written and saved (so there's no fresh typing to trigger the
+  // automatic check above), this looks over the whole day's writing on demand and queues up
+  // every amount it finds, so nothing already on the page gets missed.
+  document.getElementById('scanAmountsLink').addEventListener('click', function () {
+    if (detectCard.classList.contains('show')) { flashStatus('Finish the one showing first'); return; }
+    var text = diaryStore[currentDate] || '';
+    var matches = text.match(amountPattern);
+    if (!matches) { flashStatus('No amounts found in this entry'); return; }
+    detectQueue = matches.slice();
+    advanceDetectQueue();
+  });
 
   // ---- importance nudge: a gentle hint only, never automatic, and it never sends her words anywhere, it just looks at the text already on her own phone ----
   var importanceKeywords = /\b(birthday|anniversary|wedding|marriage|married|engaged|engagement|baby|born|birth|pregnant|graduat\w*|promot\w*|resign\w*|retire\w*|hospital|surgery|operation|accident|diagnos\w*|passed away|death|died|funeral|exam|result|interview|job offer|won|winner|award|achievement|congratulat\w*|proud|miracle|scared|frightened|terrified|shocked|heartbroken|grief|blessed|celebrat\w*)\b/i;
