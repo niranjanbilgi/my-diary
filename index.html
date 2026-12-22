@@ -544,6 +544,17 @@
       if (document.getElementById('todayPanel').classList.contains('show')) renderToday();
       if (document.getElementById('lookupPanel').classList.contains('show')) renderLookup();
       if (document.getElementById('balancesPanel').classList.contains('show')) renderBalances();
+      // Whatever amount was sitting in the log box belonged to the tab she just left.
+      // Look at this same entry fresh, for the currency she just picked, so the right
+      // figures take its place instead of the old ones just sitting there unchanged.
+      var freshText = diaryStore[currentDate] || '';
+      var freshMatches = (freshText.match(amountPattern) || []).filter(matchesSelectedCurrency);
+      detectQueue = freshMatches.slice();
+      if (detectQueue.length) {
+        advanceDetectQueue();
+      } else {
+        detectCard.classList.remove('show');
+      }
     });
   });
   setCurrency(currentCurrency);
