@@ -1534,7 +1534,12 @@
   // seen and dealt with moves aside to make room for the next.
   var detectQueue = [];
   function populateDetectCardFromRaw(raw) {
-    var num = parseFloat(raw.replace(/[^\d.]/g, ''));
+    // Strip the currency word itself first, abbreviation dot and all (as in "Rs.19,95,000",
+    // written with no space), then the comma grouping. Stripping stray characters first and
+    // keeping any dot, as before, mistook "Rs." 's own period for a decimal point, turning
+    // a number like that into 0.1995 instead of 1,995,000.
+    var cleaned = raw.replace(/₹|£|rs\.?|rupees?|gbp|pounds?|quid/gi, '').replace(/,/g, '').trim();
+    var num = parseFloat(cleaned);
     if (!num) return false;
     document.getElementById('dAmount').value = num;
     document.getElementById('dCurrency').value = guessCurrency(raw);
