@@ -536,7 +536,15 @@
     document.getElementById('dCurrency').value = cur;
   }
   document.querySelectorAll('.currency-chip').forEach(function (chip) {
-    chip.addEventListener('click', function () { setCurrency(chip.getAttribute('data-cur')); });
+    chip.addEventListener('click', function () {
+      setCurrency(chip.getAttribute('data-cur'));
+      // Switching the tab re-confirms whatever report is already on screen, in the
+      // newly selected currency, rather than leaving it showing the old one.
+      renderTally();
+      if (document.getElementById('todayPanel').classList.contains('show')) renderToday();
+      if (document.getElementById('lookupPanel').classList.contains('show')) renderLookup();
+      if (document.getElementById('balancesPanel').classList.contains('show')) renderBalances();
+    });
   });
   setCurrency(currentCurrency);
 
@@ -1772,7 +1780,9 @@
   });
 
   // ---- today's tally (grouped by currency) ----
-  function todayEntries() { return entries.filter(function (e) { return e.date === todayISO; }); }
+  // Whatever currency tab is selected up top (INR or GBP) is what every report on screen
+  // confirms amounts in; it's not just a default for new entries, it filters what's shown.
+  function todayEntries() { return entries.filter(function (e) { return e.date === todayISO && e.currency === currentCurrency; }); }
 
   function groupSpendByCurrency(list) {
     var totals = {};
@@ -1880,7 +1890,7 @@
   document.getElementById('lookupDate').addEventListener('change', renderLookup);
   function renderLookup() {
     var iso = document.getElementById('lookupDate').value;
-    var list = entries.filter(function (e) { return e.date === iso; });
+    var list = entries.filter(function (e) { return e.date === iso && e.currency === currentCurrency; });
     var totals = groupSpendByCurrency(list);
     var html = '';
     if (diaryStore[iso]) {
@@ -1906,59 +1916,48 @@
   });
 
   function computeBalances() {
-    var map = {}; // name -> { currency: amount }
+    // Scoped to whichever currency tab is selected up top, same as everywhere else, so
+    // a balance in the other currency doesn't quietly show up mixed in here.
+    var map = {}; // name -> amount, in currentCurrency
     entries.forEach(function (e) {
-      if (!e.forPerson) return;
-      if (!map[e.forPerson]) map[e.forPerson] = {};
-      var m = map[e.forPerson];
-      m[e.currency] = m[e.currency] || 0;
+      if (!e.forPerson || e.currency !== currentCurrency) return;
+      map[e.forPerson] = map[e.forPerson] || 0;
       // Balance here means "what this person owes you". Paying for them, or paying them
       // back something you owed, both move it up; them covering something for you, or
       // them paying you back, both move it down.
-      if (e.kind === 'spent') m[e.currency] += e.amount;
-      if (e.kind === 'iPaid') m[e.currency] += e.amount;
-      if (e.kind === 'theySpent') m[e.currency] -= e.amount;
-      if (e.kind === 'repaid') m[e.currency] -= e.amount;
+      if (e.kind === 'spent') map[e.forPerson] += e.amount;
+      if (e.kind === 'iPaid') map[e.forPerson] += e.amount;
+      if (e.kind === 'theySpent') map[e.forPerson] -= e.amount;
+      if (e.kind === 'repaid') map[e.forPerson] -= e.amount;
     });
     return map;
   }
 
   function renderBalances() {
     var map = computeBalances();
-    var names = Object.keys(map);
+    var sym = symbols[currentCurrency] || currentCurrency;
+    var names = Object.keys(map).filter(function (name) { return Math.abs(map[name]) >= 0.005; });
     var panel = document.getElementById('balancesPanel');
-    if (!names.length) { panel.innerHTML = '<div class="note" style="margin-top:0">No one owes anything yet.</div>'; return; }
+    if (!names.length) { panel.innerHTML = '<div class="note" style="margin-top:0">No one owes anything in ' + currentCurrency + ' yet.</div>'; return; }
     var html = '';
     names.forEach(function (name) {
-      var byCur = map[name];
-      var lineParts = [];
-      Object.keys(byCur).forEach(function (cur) {
-        var bal = byCur[cur];
-        if (Math.abs(bal) < 0.005) return;
-        var sym = symbols[cur] || cur;
-        lineParts.push(bal > 0 ? ('Owes you ' + sym + bal.toFixed(0)) : ('You owe ' + sym + Math.abs(bal).toFixed(0)));
-      });
-      var summary = lineParts.length ? lineParts.join(', ') : "You're even";
+      var bal = map[name];
+      var summary = bal > 0 ? ('Owes you ' + sym + bal.toFixed(0)) : ('You owe ' + sym + Math.abs(bal).toFixed(0));
       html += '<div class="balance-row"><div class="name">' + name + '</div><div class="amt">' + summary + '</div></div>';
       html += '<div class="repay-inline"><input type="text" placeholder="Amount settled (e.g. 2.50+1.80)" id="repayAmt-' + name + '">' +
-        '<select id="repayCur-' + name + '"><option value="INR">₹</option><option value="GBP">£</option></select>' +
         '<button data-name="' + name + '">Settle up</button></div>';
     });
     panel.innerHTML = html;
-    names.forEach(function (name) {
-      document.getElementById('repayCur-' + name).value = currentCurrency;
-    });
     panel.querySelectorAll('button[data-name]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var name = btn.getAttribute('data-name');
         var amt = evalAmountExpression(document.getElementById('repayAmt-' + name).value);
-        var cur = document.getElementById('repayCur-' + name).value;
         if (!amt || isNaN(amt) || amt <= 0) return;
         // Whether this settling-up is them paying her, or her paying them, depends on
-        // which way the balance currently runs in this currency.
-        var bal = (map[name] && map[name][cur]) || 0;
+        // which way the balance currently runs, in the currency she's looking at.
+        var bal = map[name] || 0;
         var settleKind = bal < 0 ? 'iPaid' : 'repaid';
-        entries.unshift({ id: Date.now(), amount: amt, currency: cur, item: 'Repayment', category: '', forPerson: name, kind: settleKind, date: todayISO, dateLabel: months[now.getMonth()].slice(0,3) + ' ' + now.getDate() });
+        entries.unshift({ id: Date.now(), amount: amt, currency: currentCurrency, item: 'Repayment', category: '', forPerson: name, kind: settleKind, date: todayISO, dateLabel: months[now.getMonth()].slice(0,3) + ' ' + now.getDate() });
         saveEntries();
         flashStatus('Saved safely');
         renderBalances(); renderTally();
