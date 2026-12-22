@@ -300,6 +300,14 @@
     </div>
   </div>
 
+  <div class="detect-card" id="importanceNudgeCard">
+    <div class="detect-title" id="importanceNudgeTitle">This looks like it might be a day worth remembering. Mark it important?</div>
+    <div class="detect-actions">
+      <button class="btn-dismiss" id="nudgeDismissBtn">Not now</button>
+      <button class="btn-add" id="nudgeYesBtn">⭐ Yes, mark it</button>
+    </div>
+  </div>
+
   <div class="buttons-row">
     <div class="big-btn" id="photoBtn"><span class="icon">📷</span><span>Photo</span></div>
     <div class="big-btn" id="videoBtn"><span class="icon">🎥</span><span>Video</span></div>
@@ -599,6 +607,7 @@
       try { localStorage.setItem(diaryKey, JSON.stringify(diaryStore)); } catch (e) {}
       flashStatus('Saved safely');
       checkForExpense(newText);
+      checkForImportance(newText);
       savedText = newText;
       scheduleDriveBackup();
     }, 700);
@@ -621,6 +630,9 @@
     if (typeof renderSpecialDays === 'function') renderSpecialDays(currentDate);
     if (typeof renderCalendar === 'function' && document.getElementById('calendarPanel').classList.contains('show')) renderCalendar();
     renderImportantLink();
+    importanceNudgeShownFor = null;
+    var nudgeCard = document.getElementById('importanceNudgeCard');
+    if (nudgeCard) nudgeCard.classList.remove('show');
   }
   document.getElementById('backdateLink').addEventListener('click', function () {
     document.getElementById('backdateInput').style.display = 'block';
@@ -1484,6 +1496,51 @@
     refreshNameList();
     detectCard.classList.add('show');
   }
+
+  // ---- importance nudge: a gentle hint only, never automatic, and it never sends her words anywhere, it just looks at the text already on her own phone ----
+  var importanceKeywords = /\b(birthday|anniversary|wedding|marriage|married|engaged|engagement|baby|born|birth|pregnant|graduat\w*|promot\w*|resign\w*|retire\w*|hospital|surgery|operation|accident|diagnos\w*|passed away|death|died|funeral|exam|result|interview|job offer|won|winner|award|achievement|congratulat\w*|proud|miracle|scared|frightened|terrified|shocked|heartbroken|grief|blessed|celebrat\w*)\b/i;
+  var importanceKeywordsMarathi = /लग्न|वाढदिवस|बाळ|गरोदर|जन्म|पदोन्नती|राजीनामा|निवृत्ती|रुग्णालय|शस्त्रक्रिया|अपघात|निदान|निधन|मृत्यू|अंत्यसंस्कार|परीक्षा|निकाल|मुलाखत|नोकरी|जिंक|पुरस्कार|अभिनंदन|अभिमान|आनंद|धक्का|दुःख|शोक|आशीर्वाद|साजरा/;
+  var importanceNudgeShownFor = null;
+  function specialDayToday() {
+    if (typeof specialDays === 'undefined' || !specialDays.length) return false;
+    var d = new Date(currentDate + 'T00:00:00');
+    var monthDay = String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    return specialDays.some(function (it) { return it.monthDay === monthDay; });
+  }
+  function entryLengthIsUnusual(text) {
+    var others = Object.keys(diaryStore).filter(function (iso) { return iso !== currentDate && diaryStore[iso] && diaryStore[iso].trim(); });
+    if (others.length < 5) return false;
+    var total = others.reduce(function (sum, iso) { return sum + diaryStore[iso].length; }, 0);
+    var avg = total / others.length;
+    return avg >= 15 && text.length >= avg * 2.5;
+  }
+  function checkForImportance(newText) {
+    if (dayIsImportant(currentDate)) return;
+    if (importanceNudgeShownFor === currentDate) return;
+    if (document.getElementById('importanceNudgeCard').classList.contains('show')) return;
+    var text = newText || '';
+    if (!text.trim()) return;
+    var hasExclaim = text.indexOf('!') !== -1;
+    var hasKeyword = importanceKeywords.test(text) || importanceKeywordsMarathi.test(text);
+    var hasSpecialDay = specialDayToday();
+    var hasLengthJump = entryLengthIsUnusual(text);
+    if (!(hasExclaim || hasKeyword || hasSpecialDay || hasLengthJump)) return;
+    document.getElementById('importanceNudgeTitle').textContent = hasSpecialDay
+      ? "There's a birthday or anniversary today, and you've written about it. Mark this day important?"
+      : "This looks like it might be a day worth remembering. Mark it important?";
+    document.getElementById('importanceNudgeCard').classList.add('show');
+  }
+  document.getElementById('nudgeDismissBtn').addEventListener('click', function () {
+    importanceNudgeShownFor = currentDate;
+    document.getElementById('importanceNudgeCard').classList.remove('show');
+  });
+  document.getElementById('nudgeYesBtn').addEventListener('click', function () {
+    document.getElementById('importanceNudgeCard').classList.remove('show');
+    if (!dayIsImportant(currentDate)) {
+      document.getElementById('toggleImportantLink').click();
+    }
+    importanceNudgeShownFor = currentDate;
+  });
 
   var currentKind = 'spent';
   var currentCat = 'Household/Groceries';
