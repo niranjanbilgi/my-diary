@@ -1,6 +1,6 @@
 // Vishu's Diary - simple offline helper
 // Lets the app open even with no signal, and keeps itself up to date automatically.
-var CACHE_NAME = 'vishus-diary-v1';
+var CACHE_NAME = 'vishus-diary-v2';
 var CORE_FILES = [
   './',
   './index.html',
@@ -39,8 +39,11 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
+  // Always ask the network for a truly fresh copy, not whatever the phone's
+  // ordinary browser cache has lying around, so an update here never waits
+  // on the phone's own cache to expire on its own.
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-store' })
       .then(function (response) {
         var copy = response.clone();
         caches.open(CACHE_NAME).then(function (cache) { cache.put(event.request, copy); });
