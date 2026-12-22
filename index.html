@@ -241,6 +241,7 @@
     <input type="date" id="backdateInput" style="display:none; margin-top:8px; font-size:15px; padding:8px; border:1px solid var(--line); border-radius:10px;">
     <div class="quiet-link" id="backToToday" style="display:none; font-size:13px; margin-top:6px;">Back to today</div>
     <div class="quiet-link" id="shareEntryLink" style="font-size:13px; margin-top:6px;">📤 Share this entry</div>
+    <div class="quiet-link" id="toggleImportantLink" style="font-size:13px; margin-top:6px;">☆ Mark this day important</div>
   </div>
 
   <div id="specialDaysArea"></div>
@@ -338,6 +339,9 @@
     <div id="searchResults"></div>
   </div>
 
+  <div class="quiet-link" id="toggleImportantDays">⭐ See important days (year in review)</div>
+  <div class="panel" id="importantDaysPanel"></div>
+
   <div class="quiet-link" id="toggleBalances">See who owes what</div>
   <div class="panel" id="balancesPanel"></div>
 
@@ -350,7 +354,7 @@
   <div class="quiet-link" id="toggleDrive">Google Drive backup</div>
   <div class="panel" id="drivePanel"></div>
 
-  <div class="note">Writing, autosave, the expense detection, search, a calendar view, sharing a day's entry, back-dating, photos, videos, voice notes, attached songs, attached documents, Special Days reminders and the PIN lock all work here. Photos, voice notes, videos, songs, documents and Special Days are all backed up to Google Drive, so they carry across phones and laptops. Each time the app opens, it quietly checks whether there's something newer from another device and shows a banner to bring it in, nothing is ever replaced without a tap. Switch currency above any time; past entries always keep the currency they were logged in.</div>
+  <div class="note">Writing, autosave, the expense detection, search, marking a day important, a calendar view, sharing a day's entry, back-dating, photos, videos, voice notes, attached songs, attached documents, Special Days reminders and the PIN lock all work here. Photos, voice notes, videos, songs, documents, Special Days and important days are all backed up to Google Drive, so they carry across phones and laptops. Each time the app opens, it quietly checks whether there's something newer from another device and shows a banner to bring it in, nothing is ever replaced without a tap. Switch currency above any time; past entries always keep the currency they were logged in.</div>
 </div>
 <div class="photo-overlay" id="photoOverlay"><img id="photoOverlayImg" src="" style="display:none;"><video id="photoOverlayVideo" controls playsinline style="display:none;"></video></div>
 
@@ -537,6 +541,31 @@
     return months[parseInt(parts[1], 10) - 1].slice(0,3) + ' ' + parseInt(parts[2], 10) + ', ' + parts[0];
   }
 
+  // ---- important days (a star she can put on any day, so a year's highlights are easy to find later) ----
+  var importantDaysKey = 'my-diary-tryout-important-v1';
+  var importantDays = {};
+  try { importantDays = JSON.parse(localStorage.getItem(importantDaysKey) || '{}'); } catch (e) { importantDays = {}; }
+  function saveImportantDays() {
+    try { localStorage.setItem(importantDaysKey, JSON.stringify(importantDays)); } catch (e) {}
+  }
+  function renderImportantLink() {
+    var link = document.getElementById('toggleImportantLink');
+    if (!link) return;
+    link.textContent = importantDays[currentDate] ? '★ Marked as important' : '☆ Mark this day important';
+  }
+  document.getElementById('toggleImportantLink').addEventListener('click', function () {
+    if (importantDays[currentDate]) {
+      delete importantDays[currentDate];
+      flashStatus('Removed from important days');
+    } else {
+      importantDays[currentDate] = true;
+      flashStatus('Marked as an important day');
+    }
+    saveImportantDays();
+    renderImportantLink();
+    scheduleDriveBackup();
+  });
+
   entryBox.addEventListener('input', function () {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {
@@ -566,6 +595,7 @@
     if (typeof renderDocuments === 'function') renderDocuments();
     if (typeof renderSpecialDays === 'function') renderSpecialDays(currentDate);
     if (typeof renderCalendar === 'function' && document.getElementById('calendarPanel').classList.contains('show')) renderCalendar();
+    renderImportantLink();
   }
   document.getElementById('backdateLink').addEventListener('click', function () {
     document.getElementById('backdateInput').style.display = 'block';
@@ -1145,6 +1175,7 @@
     reader.readAsText(file);
   });
   renderSpecialDays(currentDate);
+  renderImportantLink();
 
   // Looks ahead (not just at today) so birthdays and anniversaries coming up can be planned for in advance.
   function nextOccurrence(monthDay, fromDate) {
@@ -1527,6 +1558,42 @@
     entryBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
 
+  // ---- important days list (every day she's starred, newest first, a quick year in review) ----
+  function renderImportantDays() {
+    var panel = document.getElementById('importantDaysPanel');
+    var isoList = Object.keys(importantDays).filter(function (iso) { return importantDays[iso]; }).sort().reverse();
+    if (!isoList.length) {
+      panel.innerHTML = '<div class="note" style="margin-top:0">No days starred yet. Open any day and tap "Mark this day important" to add it here.</div>';
+      return;
+    }
+    var currentYear = null;
+    var html = '';
+    isoList.forEach(function (iso) {
+      var year = iso.slice(0, 4);
+      if (year !== currentYear) {
+        currentYear = year;
+        html += '<div class="meta" style="margin-top:14px; margin-bottom:4px; font-weight:600;">' + year + '</div>';
+      }
+      var text = diaryStore[iso] ? escapeHtml(diaryStore[iso]).slice(0, 200) : '<span style="color:var(--ink-soft)">(no entry text written)</span>';
+      html += '<div class="entry-row" data-iso="' + iso + '" style="display:block; cursor:pointer;"><div class="meta" style="margin-bottom:4px;">⭐ ' + dateLabel(iso) + '</div><div>' + text + '</div></div>';
+    });
+    panel.innerHTML = html;
+  }
+  document.getElementById('toggleImportantDays').addEventListener('click', function () {
+    var panel = document.getElementById('importantDaysPanel');
+    panel.classList.toggle('show');
+    if (panel.classList.contains('show')) renderImportantDays();
+  });
+  document.getElementById('importantDaysPanel').addEventListener('click', function (ev) {
+    var row = ev.target.closest('[data-iso]');
+    if (!row) return;
+    var iso = row.getAttribute('data-iso');
+    switchToDate(iso);
+    document.getElementById('importantDaysPanel').classList.remove('show');
+    flashStatus('Showing ' + describeDate(iso).full);
+    entryBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
   // ---- today's tally (grouped by currency) ----
   function todayEntries() { return entries.filter(function (e) { return e.date === todayISO; }); }
 
@@ -1832,7 +1899,7 @@
                 var payload = JSON.stringify({
                   diary: diaryStore, expenses: entries, currency: currentCurrency,
                   photos: photoStore, voices: voiceStore, videos: videosForBackup, songs: songsForBackup, documents: docsForBackup,
-                  specialDays: specialDays, specialDaysDone: specialDaysDone, savedAt: savedAtValue
+                  specialDays: specialDays, specialDaysDone: specialDaysDone, importantDays: importantDays, savedAt: savedAtValue
                 });
                 fetch('https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=media', {
                   method: 'PATCH',
@@ -1878,8 +1945,11 @@
             voiceStore = data.voices || {};
             specialDays = data.specialDays || [];
             specialDaysDone = data.specialDaysDone || {};
+            importantDays = data.importantDays || {};
             saveSpecialDays();
             saveSpecialDaysDone();
+            saveImportantDays();
+            renderImportantLink();
             if (data.currency) setCurrency(data.currency);
             try { localStorage.setItem(diaryKey, JSON.stringify(diaryStore)); } catch (e) {}
             saveEntries();
